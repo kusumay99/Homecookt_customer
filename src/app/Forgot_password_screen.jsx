@@ -2,7 +2,6 @@ import { useState } from "react";
 
 import {
   ActivityIndicator,
-  Alert,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -18,6 +17,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
+import Toast from "react-native-toast-message";
 
 // ================================================================
 // API
@@ -35,6 +35,22 @@ const ForgotPasswordScreen = ({ navigation }) => {
   const [emailError, setEmailError] = useState("");
 
   // ============================================================
+  // SHOW TOAST
+  // ============================================================
+
+  const showToast = (type, title, message = "") => {
+    Toast.show({
+      type,
+      text1: title,
+      text2: message,
+      position: "top",
+      visibilityTime: 3000,
+      autoHide: true,
+      topOffset: 55,
+    });
+  };
+
+  // ============================================================
   // GET API ERROR MESSAGE
   // ============================================================
 
@@ -47,17 +63,11 @@ const ForgotPasswordScreen = ({ navigation }) => {
       return data;
     }
 
-    if (
-      typeof data.message === "string" &&
-      data.message.trim()
-    ) {
+    if (typeof data.message === "string" && data.message.trim()) {
       return data.message;
     }
 
-    if (
-      typeof data.detail === "string" &&
-      data.detail.trim()
-    ) {
+    if (typeof data.detail === "string" && data.detail.trim()) {
       return data.detail;
     }
 
@@ -77,14 +87,11 @@ const ForgotPasswordScreen = ({ navigation }) => {
         .filter(Boolean);
 
       if (messages.length > 0) {
-        return messages.join("\n");
+        return messages.join(", ");
       }
     }
 
-    if (
-      typeof data.error === "string" &&
-      data.error.trim()
-    ) {
+    if (typeof data.error === "string" && data.error.trim()) {
       return data.error;
     }
 
@@ -100,6 +107,7 @@ const ForgotPasswordScreen = ({ navigation }) => {
 
     if (!trimmedEmail) {
       setEmailError("Enter your email");
+      showToast("error", "Email Required", "Please enter your email.");
       return false;
     }
 
@@ -107,11 +115,11 @@ const ForgotPasswordScreen = ({ navigation }) => {
 
     if (!emailRegex.test(trimmedEmail)) {
       setEmailError("Enter valid email");
+      showToast("error", "Invalid Email", "Please enter a valid email address.");
       return false;
     }
 
     setEmailError("");
-
     return true;
   };
 
@@ -122,55 +130,38 @@ const ForgotPasswordScreen = ({ navigation }) => {
   const navigateToResetPassword = () => {
     const trimmedEmail = email.trim();
 
-    console.log(
-      "NAVIGATING TO RESET PASSWORD"
-    );
-
-    console.log(
-      "RESET PASSWORD EMAIL =>",
-      trimmedEmail
-    );
+    console.log("NAVIGATING TO RESET PASSWORD");
+    console.log("RESET PASSWORD EMAIL =>", trimmedEmail);
 
     try {
-      // Expo Router navigation
       router.push({
-        pathname: "/ResetPassword",
+        pathname: "/Reset_password_screen",
         params: {
           email: trimmedEmail,
         },
       });
 
-      console.log(
-        "RESET PASSWORD NAVIGATION SENT"
-      );
+      console.log("RESET PASSWORD NAVIGATION SENT");
     } catch (routerError) {
-      console.log(
-        "EXPO ROUTER ERROR =>",
-        routerError
-      );
+      console.log("EXPO ROUTER ERROR =>", routerError);
 
-      // React Navigation fallback
       try {
         if (navigation?.navigate) {
-          navigation.navigate(
-            "ResetPassword",
-            {
-              email: trimmedEmail,
-            }
-          );
+          navigation.navigate("Reset_password_screen", {
+            email: trimmedEmail,
+          });
         } else {
-          Alert.alert(
+          showToast(
+            "error",
             "Navigation Error",
             "Unable to open Reset Password screen."
           );
         }
       } catch (navigationError) {
-        console.log(
-          "NAVIGATION ERROR =>",
-          navigationError
-        );
+        console.log("NAVIGATION ERROR =>", navigationError);
 
-        Alert.alert(
+        showToast(
+          "error",
           "Navigation Error",
           "Unable to open Reset Password screen."
         );
@@ -202,27 +193,14 @@ const ForgotPasswordScreen = ({ navigation }) => {
     let timeoutId = null;
 
     try {
-      console.log(
-        "===================================="
-      );
-
-      console.log(
-        "FORGOT PASSWORD REQUEST STARTED"
-      );
-
-      console.log(
-        "EMAIL =>",
-        trimmedEmail
-      );
-
+      console.log("====================================");
+      console.log("FORGOT PASSWORD REQUEST STARTED");
+      console.log("EMAIL =>", trimmedEmail);
       console.log(
         "API =>",
         `${BASE_URL}/api/v1/users/forgot-password`
       );
-
-      console.log(
-        "===================================="
-      );
+      console.log("====================================");
 
       // ========================================================
       // ABORT CONTROLLER
@@ -230,12 +208,8 @@ const ForgotPasswordScreen = ({ navigation }) => {
 
       const controller = new AbortController();
 
-      // 15 second timeout
       timeoutId = setTimeout(() => {
-        console.log(
-          "FORGOT PASSWORD REQUEST TIMEOUT"
-        );
-
+        console.log("FORGOT PASSWORD REQUEST TIMEOUT");
         controller.abort();
       }, 15000);
 
@@ -247,30 +221,23 @@ const ForgotPasswordScreen = ({ navigation }) => {
         `${BASE_URL}/api/v1/users/forgot-password`,
         {
           method: "POST",
-
           headers: {
             "Content-Type": "application/json",
             Accept: "application/json",
           },
-
           body: JSON.stringify({
             email: trimmedEmail,
           }),
-
           signal: controller.signal,
         }
       );
 
-      // Clear timeout after response
       if (timeoutId) {
         clearTimeout(timeoutId);
         timeoutId = null;
       }
 
-      console.log(
-        "FORGOT PASSWORD STATUS =>",
-        response.status
-      );
+      console.log("FORGOT PASSWORD STATUS =>", response.status);
 
       // ========================================================
       // READ RESPONSE
@@ -278,10 +245,7 @@ const ForgotPasswordScreen = ({ navigation }) => {
 
       const responseText = await response.text();
 
-      console.log(
-        "FORGOT PASSWORD RESPONSE =>",
-        responseText
-      );
+      console.log("FORGOT PASSWORD RESPONSE =>", responseText);
 
       // ========================================================
       // SAFE JSON PARSE
@@ -293,10 +257,7 @@ const ForgotPasswordScreen = ({ navigation }) => {
         try {
           data = JSON.parse(responseText);
         } catch (parseError) {
-          console.log(
-            "JSON PARSE ERROR =>",
-            parseError
-          );
+          console.log("JSON PARSE ERROR =>", parseError);
 
           data = {
             message: responseText,
@@ -304,10 +265,7 @@ const ForgotPasswordScreen = ({ navigation }) => {
         }
       }
 
-      console.log(
-        "FORGOT PASSWORD DATA =>",
-        data
-      );
+      console.log("FORGOT PASSWORD DATA =>", data);
 
       // ========================================================
       // SUCCESS
@@ -318,25 +276,18 @@ const ForgotPasswordScreen = ({ navigation }) => {
         response.status === 201 ||
         response.status === 202
       ) {
-        console.log(
-          "OTP SENT SUCCESSFULLY"
+        console.log("OTP SENT SUCCESSFULLY");
+
+        showToast(
+          "success",
+          "Success",
+          data?.message || "OTP sent successfully."
         );
 
-        Alert.alert(
-          "Success",
-          data?.message ||
-            "OTP sent successfully.",
-          [
-            {
-              text: "OK",
-              onPress:
-                navigateToResetPassword,
-            },
-          ],
-          {
-            cancelable: false,
-          }
-        );
+        // Navigate after the success toast is visible.
+        setTimeout(() => {
+          navigateToResetPassword();
+        }, 1500);
 
         return;
       }
@@ -346,11 +297,7 @@ const ForgotPasswordScreen = ({ navigation }) => {
       // ========================================================
 
       if (response.status === 400) {
-        Alert.alert(
-          "Error",
-          getApiErrorMessage(data)
-        );
-
+        showToast("error", "Error", getApiErrorMessage(data));
         return;
       }
 
@@ -359,11 +306,16 @@ const ForgotPasswordScreen = ({ navigation }) => {
       // ========================================================
 
       if (response.status === 401) {
-        Alert.alert(
-          "Error",
-          getApiErrorMessage(data)
-        );
+        showToast("error", "Unauthorized", getApiErrorMessage(data));
+        return;
+      }
 
+      // ========================================================
+      // 403 FORBIDDEN
+      // ========================================================
+
+      if (response.status === 403) {
+        showToast("error", "Access Denied", getApiErrorMessage(data));
         return;
       }
 
@@ -372,12 +324,12 @@ const ForgotPasswordScreen = ({ navigation }) => {
       // ========================================================
 
       if (response.status === 404) {
-        Alert.alert(
+        showToast(
+          "error",
           "Email Not Found",
           getApiErrorMessage(data) ||
             "No account was found with this email address."
         );
-
         return;
       }
 
@@ -386,12 +338,12 @@ const ForgotPasswordScreen = ({ navigation }) => {
       // ========================================================
 
       if (response.status === 422) {
-        Alert.alert(
+        showToast(
+          "error",
           "Invalid Email",
           getApiErrorMessage(data) ||
             "Please enter a valid email address."
         );
-
         return;
       }
 
@@ -400,11 +352,11 @@ const ForgotPasswordScreen = ({ navigation }) => {
       // ========================================================
 
       if (response.status >= 500) {
-        Alert.alert(
+        showToast(
+          "error",
           "Server Error",
           "The server is temporarily unavailable. Please try again later."
         );
-
         return;
       }
 
@@ -412,26 +364,20 @@ const ForgotPasswordScreen = ({ navigation }) => {
       // OTHER ERROR
       // ========================================================
 
-      Alert.alert(
-        "Error",
-        getApiErrorMessage(data)
-      );
+      showToast("error", "Error", getApiErrorMessage(data));
     } catch (error) {
-      console.log(
-        "FORGOT PASSWORD ERROR =>",
-        error
-      );
+      console.log("FORGOT PASSWORD ERROR =>", error);
 
       // ========================================================
       // TIMEOUT
       // ========================================================
 
       if (error?.name === "AbortError") {
-        Alert.alert(
-          "Timeout",
+        showToast(
+          "error",
+          "Request Timeout",
           "Request timed out. Please try again."
         );
-
         return;
       }
 
@@ -439,25 +385,18 @@ const ForgotPasswordScreen = ({ navigation }) => {
       // NETWORK ERROR
       // ========================================================
 
-      const message =
-        error?.message?.toLowerCase?.() || "";
+      const message = error?.message?.toLowerCase?.() || "";
 
       if (
-        message.includes(
-          "network request failed"
-        ) ||
-        message.includes(
-          "network error"
-        ) ||
-        message.includes(
-          "failed to fetch"
-        )
+        message.includes("network request failed") ||
+        message.includes("network error") ||
+        message.includes("failed to fetch")
       ) {
-        Alert.alert(
+        showToast(
+          "error",
           "Connection Error",
-          "Unable to connect to the server. Please check your internet connection and try again."
+          "Unable to connect to the server. Please check your internet connection."
         );
-
         return;
       }
 
@@ -465,10 +404,10 @@ const ForgotPasswordScreen = ({ navigation }) => {
       // UNKNOWN ERROR
       // ========================================================
 
-      Alert.alert(
+      showToast(
+        "error",
         "Error",
-        error?.message ||
-          "Something went wrong. Please try again."
+        error?.message || "Something went wrong. Please try again."
       );
     } finally {
       if (timeoutId) {
@@ -477,9 +416,7 @@ const ForgotPasswordScreen = ({ navigation }) => {
 
       setIsLoading(false);
 
-      console.log(
-        "FORGOT PASSWORD REQUEST FINISHED"
-      );
+      console.log("FORGOT PASSWORD REQUEST FINISHED");
     }
   };
 
@@ -506,42 +443,31 @@ const ForgotPasswordScreen = ({ navigation }) => {
 
     Keyboard.dismiss();
 
-    console.log(
-      "BACK TO LOGIN PRESSED"
-    );
+    console.log("BACK TO LOGIN PRESSED");
 
     try {
       router.replace("/Login_screen");
-
-      console.log(
-        "LOGIN NAVIGATION SENT"
-      );
+      console.log("LOGIN NAVIGATION SENT");
     } catch (routerError) {
-      console.log(
-        "LOGIN ROUTER ERROR =>",
-        routerError
-      );
+      console.log("LOGIN ROUTER ERROR =>", routerError);
 
       try {
         if (navigation?.navigate) {
-          navigation.navigate(
-            "Login_screen"
-          );
+          navigation.navigate("Login_screen");
         } else if (navigation?.goBack) {
           navigation.goBack();
         } else {
-          Alert.alert(
+          showToast(
+            "error",
             "Navigation Error",
             "Unable to open Login screen."
           );
         }
       } catch (navigationError) {
-        console.log(
-          "LOGIN NAVIGATION ERROR =>",
-          navigationError
-        );
+        console.log("LOGIN NAVIGATION ERROR =>", navigationError);
 
-        Alert.alert(
+        showToast(
+          "error",
           "Navigation Error",
           "Unable to open Login screen."
         );
@@ -555,48 +481,25 @@ const ForgotPasswordScreen = ({ navigation }) => {
 
   return (
     <LinearGradient
-      colors={[
-        "#FEF0E6",
-        "#FEF8F3",
-        "#FEFBEE",
-      ]}
-      start={{
-        x: 0,
-        y: 0,
-      }}
-      end={{
-        x: 1,
-        y: 1,
-      }}
+      colors={["#FEF0E6", "#FEF8F3", "#FEFBEE"]}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
       style={styles.gradient}
     >
       <SafeAreaView
         style={styles.safeArea}
-        edges={[
-          "top",
-          "bottom",
-          "left",
-          "right",
-        ]}
+        edges={["top", "bottom", "left", "right"]}
       >
         <KeyboardAvoidingView
           style={styles.flex}
-          behavior={
-            Platform.OS === "ios"
-              ? "padding"
-              : undefined
-          }
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
           <ScrollView
-            contentContainerStyle={
-              styles.scrollContent
-            }
+            contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            {/* ==================================================
-                BACK BUTTON
-            =================================================== */}
+            {/* BACK BUTTON */}
 
             <TouchableOpacity
               style={styles.backButton}
@@ -611,31 +514,16 @@ const ForgotPasswordScreen = ({ navigation }) => {
               />
             </TouchableOpacity>
 
-            {/* ==================================================
-                CENTER CONTENT
-            =================================================== */}
+            {/* CENTER CONTENT */}
 
             <View style={styles.content}>
-              {/* ==================================================
-                  LOCK ICON
-              =================================================== */}
+              {/* LOCK ICON */}
 
               <LinearGradient
-                colors={[
-                  "#FF7A00",
-                  "#FFC107",
-                ]}
-                start={{
-                  x: 0,
-                  y: 0,
-                }}
-                end={{
-                  x: 1,
-                  y: 1,
-                }}
-                style={
-                  styles.lockIconContainer
-                }
+                colors={["#FF7A00", "#FFC107"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.lockIconContainer}
               >
                 <Ionicons
                   name="lock-open-outline"
@@ -644,30 +532,22 @@ const ForgotPasswordScreen = ({ navigation }) => {
                 />
               </LinearGradient>
 
-              {/* ==================================================
-                  TITLE
-              =================================================== */}
+              {/* TITLE */}
 
               <Text style={styles.title}>
                 Forgot Password
               </Text>
 
-              {/* ==================================================
-                  SUBTITLE
-              =================================================== */}
+              {/* SUBTITLE */}
 
               <Text style={styles.subtitle}>
                 Enter your registered email to{"\n"}
                 receive OTP
               </Text>
 
-              {/* ==================================================
-                  CARD
-              =================================================== */}
+              {/* CARD */}
 
               <View style={styles.card}>
-                {/* EMAIL LABEL */}
-
                 <Text style={styles.label}>
                   Email Address
                 </Text>
@@ -677,26 +557,18 @@ const ForgotPasswordScreen = ({ navigation }) => {
                 <View
                   style={[
                     styles.inputContainer,
-                    emailError
-                      ? styles.inputError
-                      : null,
+                    emailError ? styles.inputError : null,
                   ]}
                 >
                   <Ionicons
                     name="mail-outline"
                     size={21}
-                    color={
-                      emailError
-                        ? "#E53935"
-                        : "#777777"
-                    }
+                    color={emailError ? "#E53935" : "#777777"}
                   />
 
                   <TextInput
                     value={email}
-                    onChangeText={
-                      handleEmailChange
-                    }
+                    onChangeText={handleEmailChange}
                     placeholder="Email address"
                     placeholderTextColor="#999999"
                     keyboardType="email-address"
@@ -714,18 +586,12 @@ const ForgotPasswordScreen = ({ navigation }) => {
                 {/* EMAIL ERROR */}
 
                 {emailError ? (
-                  <Text
-                    style={
-                      styles.errorText
-                    }
-                  >
+                  <Text style={styles.errorText}>
                     {emailError}
                   </Text>
                 ) : null}
 
-                {/* ==================================================
-                    SEND OTP BUTTON
-                =================================================== */}
+                {/* SEND OTP BUTTON */}
 
                 <TouchableOpacity
                   activeOpacity={0.8}
@@ -733,27 +599,14 @@ const ForgotPasswordScreen = ({ navigation }) => {
                   disabled={isLoading}
                   style={[
                     styles.sendButtonWrapper,
-                    isLoading
-                      ? styles.disabledButton
-                      : null,
+                    isLoading ? styles.disabledButton : null,
                   ]}
                 >
                   <LinearGradient
-                    colors={[
-                      "#FF7A00",
-                      "#FFC107",
-                    ]}
-                    start={{
-                      x: 0,
-                      y: 0,
-                    }}
-                    end={{
-                      x: 1,
-                      y: 0,
-                    }}
-                    style={
-                      styles.sendButton
-                    }
+                    colors={["#FF7A00", "#FFC107"]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={styles.sendButton}
                   >
                     {isLoading ? (
                       <>
@@ -762,11 +615,7 @@ const ForgotPasswordScreen = ({ navigation }) => {
                           color="#FFFFFF"
                         />
 
-                        <Text
-                          style={
-                            styles.sendButtonText
-                          }
-                        >
+                        <Text style={styles.sendButtonText}>
                           Sending...
                         </Text>
                       </>
@@ -778,11 +627,7 @@ const ForgotPasswordScreen = ({ navigation }) => {
                           color="#FFFFFF"
                         />
 
-                        <Text
-                          style={
-                            styles.sendButtonText
-                          }
-                        >
+                        <Text style={styles.sendButtonText}>
                           Send OTP
                         </Text>
                       </>
@@ -790,25 +635,15 @@ const ForgotPasswordScreen = ({ navigation }) => {
                   </LinearGradient>
                 </TouchableOpacity>
 
-                {/* ==================================================
-                    BACK TO LOGIN
-                =================================================== */}
+                {/* BACK TO LOGIN */}
 
                 <TouchableOpacity
-                  onPress={
-                    goBackToLogin
-                  }
+                  onPress={goBackToLogin}
                   disabled={isLoading}
-                  style={
-                    styles.loginButton
-                  }
+                  style={styles.loginButton}
                   activeOpacity={0.7}
                 >
-                  <Text
-                    style={
-                      styles.loginButtonText
-                    }
-                  >
+                  <Text style={styles.loginButtonText}>
                     Back to Login
                   </Text>
                 </TouchableOpacity>
@@ -843,168 +678,92 @@ const styles = StyleSheet.create({
     padding: 24,
   },
 
-  // ============================================================
-  // BACK BUTTON
-  // ============================================================
-
   backButton: {
     width: 44,
     height: 44,
     borderRadius: 22,
-
     alignItems: "center",
     justifyContent: "center",
-
-    backgroundColor:
-      "rgba(255,255,255,0.65)",
-
+    backgroundColor: "rgba(255,255,255,0.65)",
     marginBottom: 20,
   },
-
-  // ============================================================
-  // CONTENT
-  // ============================================================
 
   content: {
     width: "100%",
     maxWidth: 500,
-
     alignSelf: "center",
     alignItems: "center",
     justifyContent: "center",
-
     flex: 1,
   },
-
-  // ============================================================
-  // LOCK ICON
-  // ============================================================
 
   lockIconContainer: {
     width: 90,
     height: 90,
-
     borderRadius: 28,
-
     alignItems: "center",
     justifyContent: "center",
-
     shadowColor: "#FF7A00",
-
     shadowOffset: {
       width: 0,
       height: 8,
     },
-
     shadowOpacity: 0.2,
     shadowRadius: 12,
-
     elevation: 7,
   },
 
-  // ============================================================
-  // TITLE
-  // ============================================================
-
   title: {
     marginTop: 24,
-
     fontSize: 26,
     lineHeight: 32,
-
     fontWeight: "800",
-
     color: "#171717",
-
     textAlign: "center",
   },
-
-  // ============================================================
-  // SUBTITLE
-  // ============================================================
 
   subtitle: {
     marginTop: 10,
-
     maxWidth: 330,
-
     fontSize: 14,
     lineHeight: 21,
-
     color: "rgba(0,0,0,0.54)",
-
     textAlign: "center",
   },
 
-  // ============================================================
-  // CARD
-  // ============================================================
-
   card: {
     width: "100%",
-
     marginTop: 32,
-
     padding: 24,
-
     borderRadius: 22,
-
-    backgroundColor:
-      "rgba(255,255,255,0.78)",
-
+    backgroundColor: "rgba(255,255,255,0.78)",
     borderWidth: 1,
-
-    borderColor:
-      "rgba(255,255,255,0.9)",
-
+    borderColor: "rgba(255,255,255,0.9)",
     shadowColor: "#000000",
-
     shadowOffset: {
       width: 0,
       height: 8,
     },
-
     shadowOpacity: 0.08,
-
     shadowRadius: 20,
-
     elevation: 5,
   },
 
-  // ============================================================
-  // LABEL
-  // ============================================================
-
   label: {
     marginBottom: 8,
-
     fontSize: 13,
-
     fontWeight: "600",
-
     color: "#444444",
   },
 
-  // ============================================================
-  // INPUT
-  // ============================================================
-
   inputContainer: {
     minHeight: 54,
-
     paddingHorizontal: 14,
-
     borderRadius: 12,
-
     flexDirection: "row",
-
     alignItems: "center",
-
-    backgroundColor:
-      "rgba(255,255,255,0.9)",
-
+    backgroundColor: "rgba(255,255,255,0.9)",
     borderWidth: 1,
-
     borderColor: "#E2E2E2",
   },
 
@@ -1014,48 +773,30 @@ const styles = StyleSheet.create({
 
   input: {
     flex: 1,
-
     marginLeft: 10,
-
     paddingVertical: 0,
-
     fontSize: 15,
-
     color: "#171717",
   },
 
   errorText: {
     marginTop: 6,
-
     marginLeft: 4,
-
     fontSize: 12,
-
     color: "#E53935",
   },
 
-  // ============================================================
-  // SEND BUTTON
-  // ============================================================
-
   sendButtonWrapper: {
     width: "100%",
-
     marginTop: 24,
-
     borderRadius: 14,
-
     shadowColor: "#FF7A00",
-
     shadowOffset: {
       width: 0,
       height: 5,
     },
-
     shadowOpacity: 0.2,
-
     shadowRadius: 10,
-
     elevation: 4,
   },
 
@@ -1065,45 +806,29 @@ const styles = StyleSheet.create({
 
   sendButton: {
     height: 54,
-
     borderRadius: 14,
-
     flexDirection: "row",
-
     alignItems: "center",
-
     justifyContent: "center",
   },
 
   sendButtonText: {
     marginLeft: 9,
-
     color: "#FFFFFF",
-
     fontSize: 15,
-
     fontWeight: "700",
   },
 
-  // ============================================================
-  // BACK TO LOGIN
-  // ============================================================
-
   loginButton: {
     marginTop: 12,
-
     minHeight: 44,
-
     alignItems: "center",
-
     justifyContent: "center",
   },
 
   loginButtonText: {
     color: "#FF7A00",
-
     fontSize: 14,
-
     fontWeight: "600",
   },
 });

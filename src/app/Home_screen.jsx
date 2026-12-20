@@ -6,7 +6,6 @@ import {
 
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Keyboard,
   RefreshControl,
@@ -25,6 +24,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import * as Location from "expo-location";
 import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
+import Toast from "react-native-toast-message";
 
 import { useApp } from "./_layout";
 
@@ -123,15 +123,15 @@ function calculateDistanceKm(
 
   const a =
     Math.sin(dLat / 2) *
-      Math.sin(dLat / 2) +
+    Math.sin(dLat / 2) +
     Math.cos(
       (lat1 * Math.PI) / 180
     ) *
-      Math.cos(
-        (lat2 * Math.PI) / 180
-      ) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
+    Math.cos(
+      (lat2 * Math.PI) / 180
+    ) *
+    Math.sin(dLon / 2) *
+    Math.sin(dLon / 2);
 
   const c =
     2 *
@@ -169,6 +169,7 @@ export default function HomeScreen() {
 
   const [recommendedFoods, setRecommendedFoods] =
     useState([]);
+  const [trendingFoods, setTrendingFoods] = useState([]);
 
   const [unreadCount, setUnreadCount] =
     useState(0);
@@ -423,7 +424,7 @@ export default function HomeScreen() {
         ) {
           if (
             typeof candidate ===
-              "object" &&
+            "object" &&
             candidate !== null
           ) {
             const nested =
@@ -616,7 +617,7 @@ export default function HomeScreen() {
         if (
           !food ||
           typeof food !==
-            "object"
+          "object"
         ) {
           return null;
         }
@@ -644,10 +645,10 @@ export default function HomeScreen() {
         const rating =
           toNumber(
             food.rating ??
-              food.average_rating ??
-              food.avg_rating ??
-              food.food_rating ??
-              food.averageRating
+            food.average_rating ??
+            food.avg_rating ??
+            food.food_rating ??
+            food.averageRating
           ) ?? 0;
 
         return {
@@ -688,103 +689,104 @@ export default function HomeScreen() {
   // FILTER ALL FOODS WITHIN 15 KM
   // ==========================================================
 
-  const getNearbyFoods =
-    useCallback(
-      (
-        foods,
-        location
-      ) => {
-        if (
-          !Array.isArray(foods)
-        ) {
-          return [];
+  // ============================================================
+  // FILTER ALL FOODS WITHIN 15 KM
+  // ============================================================
+
+  const getNearbyFoods = useCallback(
+    (foods, location, apiLocationFiltered = false) => {
+      if (!Array.isArray(foods) || !location) {
+        return [];
+      }
+
+      const userLatitude = toNumber(location.latitude);
+      const userLongitude = toNumber(location.longitude);
+
+      if (
+        userLatitude === null ||
+        userLongitude === null
+      ) {
+        return [];
+      }
+
+      const nearby = [];
+
+      for (const food of foods) {
+        const normalized = normalizeFood(food);
+
+        if (!normalized) {
+          continue;
         }
 
-        if (
-          !location
-        ) {
-          return [];
-        }
+        // FIRST: Use distance returned by the backend.
+        const apiDistance = toNumber(
+          food.distance_km ?? food.distanceKm
+        );
 
-        const userLatitude =
-          toNumber(
-            location.latitude
-          );
-
-        const userLongitude =
-          toNumber(
-            location.longitude
-          );
-
-        if (
-          userLatitude === null ||
-          userLongitude === null
-        ) {
-          return [];
-        }
-
-        const nearby = [];
-
-        for (
-          const food of foods
-        ) {
-          const normalized =
-            normalizeFood(food);
-
-          if (!normalized) {
-            continue;
-          }
-
-          if (
-            normalized.latitude ===
-              null ||
-            normalized.longitude ===
-              null
-          ) {
-            console.log(
-              "FOOD/KITCHEN HAS NO COORDINATES:",
-              normalized.name,
-              normalized.id
-            );
-
-            continue;
-          }
-
-          const distance =
-            calculateDistanceKm(
-              userLatitude,
-              userLongitude,
-              normalized.latitude,
-              normalized.longitude
-            );
-
-          if (
-            distance === null
-          ) {
-            continue;
-          }
-
-          if (
-            distance <=
-            NEARBY_RADIUS_KM
-          ) {
+        if (apiDistance !== null) {
+          if (apiDistance <= NEARBY_RADIUS_KM) {
             nearby.push({
               ...normalized,
-
-              distance_km:
-                Number(
-                  distance.toFixed(
-                    1
-                  )
-                ),
+              distance_km: Number(apiDistance.toFixed(1)),
             });
           }
+
+          continue;
         }
 
-        return nearby;
-      },
-      [normalizeFood]
-    );
+        // SECOND: Backend has already applied the radius filter.
+        // Kitchen coordinates are not required in this case.
+        if (apiLocationFiltered) {
+          nearby.push({
+            ...normalized,
+            distance_km: null,
+          });
+
+          console.log(
+            "FOOD ACCEPTED USING API LOCATION FILTER:",
+            normalized.name,
+            normalized.id
+          );
+
+          continue;
+        }
+
+        // THIRD: Calculate distance using coordinates if available.
+        if (
+          normalized.latitude === null ||
+          normalized.longitude === null
+        ) {
+          console.log(
+            "FOOD/KITCHEN HAS NO COORDINATES:",
+            normalized.name,
+            normalized.id
+          );
+
+          continue;
+        }
+
+        const distance = calculateDistanceKm(
+          userLatitude,
+          userLongitude,
+          normalized.latitude,
+          normalized.longitude
+        );
+
+        if (
+          distance !== null &&
+          distance <= NEARBY_RADIUS_KM
+        ) {
+          nearby.push({
+            ...normalized,
+            distance_km: Number(distance.toFixed(1)),
+          });
+        }
+      }
+
+      return nearby;
+    },
+    [normalizeFood]
+  );
 
   // ==========================================================
   // LOAD USER
@@ -846,7 +848,7 @@ export default function HomeScreen() {
           if (
             profile &&
             typeof profile ===
-              "object"
+            "object"
           ) {
             setUser(profile);
 
@@ -922,173 +924,161 @@ export default function HomeScreen() {
     ]);
 
   // ==========================================================
-  // FETCH ALL FOOD ITEMS
-  //
-  // IMPORTANT:
-  // We intentionally use /get/fooditems here.
-  //
-  // This gives us ALL foods so we can filter them ourselves
-  // according to the user's selected location.
+  // FETCH RECOMMENDED + TOP-RATED FOODS WITHIN 15 KM
+  // GET /api/v1/top-rated-foods
   // ==========================================================
 
-  const fetchNearbyFoods =
-    useCallback(
-      async (location) => {
-        try {
-          if (!location) {
-            setTopRatedFoods([]);
-            setRecommendedFoods([]);
+  const fetchNearbyFoods = useCallback(
+    async (location) => {
+      try {
+        setLocationError("");
 
-            return [];
-          }
+        const latitude = toNumber(location?.latitude);
+        const longitude = toNumber(location?.longitude);
 
-          const headers =
-            await getHeaders();
-
-          const response =
-            await fetch(
-              `${BASE_URL}/api/v1/get/fooditems`,
-              {
-                method: "GET",
-                headers,
-              }
-            );
-
-          const data =
-            await parseJsonResponse(
-              response
-            );
-
-          console.log(
-            "ALL FOOD ITEMS STATUS:",
-            response.status
-          );
-
-          if (!response.ok) {
-            console.log(
-              "ALL FOOD ITEMS ERROR RESPONSE:",
-              data
-            );
-
-            setTopRatedFoods([]);
-            setRecommendedFoods([]);
-
-            return [];
-          }
-
-          const foods =
-            extractFoods(data);
-
-          console.log(
-            "TOTAL FOOD ITEMS FROM API:",
-            foods.length
-          );
-
-          // ----------------------------------------------------
-          // FILTER BY SELECTED LOCATION
-          // ----------------------------------------------------
-
-          const nearbyFoods =
-            getNearbyFoods(
-              foods,
-              location
-            );
-
-          console.log(
-            `FOODS WITHIN ${NEARBY_RADIUS_KM} KM:`,
-            nearbyFoods.length
-          );
-
-          // ----------------------------------------------------
-          // RECOMMENDED
-          //
-          // ALL nearby foods.
-          // Nearest foods appear first.
-          // ----------------------------------------------------
-
-          const recommended =
-            [...nearbyFoods].sort(
-              (a, b) =>
-                Number(
-                  a.distance_km || 0
-                ) -
-                Number(
-                  b.distance_km || 0
-                )
-            );
-
-          // ----------------------------------------------------
-          // TOP RATED
-          //
-          // ALL nearby foods.
-          // Highest rated foods appear first.
-          // Distance is the tie breaker.
-          // ----------------------------------------------------
-
-          const topRated =
-            [...nearbyFoods].sort(
-              (a, b) => {
-                const ratingA =
-                  Number(
-                    a.rating || 0
-                  );
-
-                const ratingB =
-                  Number(
-                    b.rating || 0
-                  );
-
-                if (
-                  ratingB !==
-                  ratingA
-                ) {
-                  return (
-                    ratingB -
-                    ratingA
-                  );
-                }
-
-                return (
-                  Number(
-                    a.distance_km ||
-                      0
-                  ) -
-                  Number(
-                    b.distance_km ||
-                      0
-                  )
-                );
-              }
-            );
-
-          setRecommendedFoods(
-            recommended
-          );
-
-          setTopRatedFoods(
-            topRated
-          );
-
-          return nearbyFoods;
-        } catch (error) {
-          console.log(
-            "FETCH NEARBY FOOD ERROR:",
-            error
-          );
-
-          setRecommendedFoods([]);
+        if (latitude === null || longitude === null) {
           setTopRatedFoods([]);
-
+          setRecommendedFoods([]);
           return [];
         }
-      },
-      [
-        getHeaders,
-        parseJsonResponse,
-        extractFoods,
-        getNearbyFoods,
-      ]
-    );
+
+        const params = new URLSearchParams();
+        params.append("user_lat", String(latitude));
+        params.append("user_lon", String(longitude));
+        params.append("radius", String(NEARBY_RADIUS_KM));
+
+        const response = await fetch(
+          `${BASE_URL}/api/v1/top-rated-foods?${params.toString()}`,
+          {
+            method: "GET",
+            headers: {
+              Accept: "application/json",
+            },
+          }
+        );
+
+        const data = await response.json();
+
+        console.log("TOP-RATED FOODS STATUS:", response.status);
+        console.log("TOP-RATED FOODS TOTAL:", data?.total);
+        console.log("TOP-RATED FOODS LOCATION FILTER:", data?.location_filter);
+        console.log("TOP-RATED FOODS RESPONSE:", data);
+
+        if (!response.ok) {
+          throw new Error(
+            data?.detail ||
+            data?.message ||
+            "Unable to load nearby food."
+          );
+        }
+
+        const foods = Array.isArray(data?.foods)
+          ? data.foods
+          : extractFoods(data);
+
+        // Final client-side enforcement: only valid kitchen coordinates
+        // at or below 15 km are allowed into either section.
+        const apiLocationFiltered =
+          data?.location_filter === true ||
+          data?.data?.location_filter === true;
+
+        const nearbyFoods = getNearbyFoods(
+          foods,
+          location,
+          apiLocationFiltered
+        );
+
+        setTopRatedFoods(nearbyFoods);
+        setRecommendedFoods(nearbyFoods);
+
+        console.log(
+          "TOP-RATED / RECOMMENDED FOODS WITHIN 15 KM:",
+          nearbyFoods.length
+        );
+
+        return nearbyFoods;
+      } catch (error) {
+        console.error("FETCH NEARBY FOODS ERROR:", error);
+
+        setTopRatedFoods([]);
+        setRecommendedFoods([]);
+
+        setLocationError(
+          error?.message || "Unable to load nearby food."
+        );
+
+        return [];
+      }
+    },
+    [extractFoods, getNearbyFoods]
+  );
+
+  // ==========================================================
+  // FETCH TRENDING FOODS WITHIN 15 KM
+  // GET /api/v1/trending-foods
+  // ==========================================================
+
+  const fetchTrendingFoods = useCallback(
+    async (location) => {
+      try {
+        const latitude = toNumber(location?.latitude);
+        const longitude = toNumber(location?.longitude);
+
+        if (latitude === null || longitude === null) {
+          setTrendingFoods([]);
+          return [];
+        }
+
+        const params = new URLSearchParams();
+        params.append("radius", String(NEARBY_RADIUS_KM));
+        params.append("limit", "10");
+        params.append("user_lat", String(latitude));
+        params.append("user_lon", String(longitude));
+
+        const response = await fetch(
+          `${BASE_URL}/api/v1/trending-foods?${params.toString()}`,
+          {
+            method: "GET",
+            headers: {
+              Accept: "application/json",
+            },
+          }
+        );
+
+        const data = await response.json();
+
+        console.log("TRENDING FOODS STATUS:", response.status);
+        console.log("TRENDING FOODS RESPONSE:", data);
+
+        if (!response.ok) {
+          throw new Error(
+            typeof data?.detail === "string"
+              ? data.detail
+              : data?.message || "Unable to load trending foods."
+          );
+        }
+
+        const foods = extractFoods(data);
+
+        // Apply the same exact 15 km client-side distance check.
+        const nearbyTrendingFoods = getNearbyFoods(foods, location);
+
+        setTrendingFoods(nearbyTrendingFoods);
+
+        console.log(
+          "TRENDING FOODS WITHIN 15 KM:",
+          nearbyTrendingFoods.length
+        );
+
+        return nearbyTrendingFoods;
+      } catch (error) {
+        console.error("FETCH TRENDING FOODS ERROR:", error);
+        setTrendingFoods([]);
+        return [];
+      }
+    },
+    [extractFoods, getNearbyFoods]
+  );
 
   // ==========================================================
   // SAVE LOCATION
@@ -1136,9 +1126,9 @@ export default function HomeScreen() {
         if (
           !parsed ||
           parsed.latitude ===
-            undefined ||
+          undefined ||
           parsed.longitude ===
-            undefined
+          undefined
         ) {
           return null;
         }
@@ -1207,7 +1197,7 @@ export default function HomeScreen() {
           if (
             addresses &&
             addresses.length >
-              0
+            0
           ) {
             const item =
               addresses[0];
@@ -1245,18 +1235,12 @@ export default function HomeScreen() {
           location.address
         );
 
-        await saveSelectedLocation(
-          location
-        );
+        await saveSelectedLocation(location);
 
-        // ------------------------------------------------------
-        // IMPORTANT:
-        // Immediately load ALL nearby foods.
-        // ------------------------------------------------------
-
-        await fetchNearbyFoods(
-          location
-        );
+        await Promise.all([
+          fetchNearbyFoods(location),
+          fetchTrendingFoods(location),
+        ]);
 
         return location;
       } catch (error) {
@@ -1278,174 +1262,134 @@ export default function HomeScreen() {
     }, [
       saveSelectedLocation,
       fetchNearbyFoods,
+      fetchTrendingFoods,
     ]);
 
   // ==========================================================
   // SEARCH / GEOCODE TYPED LOCATION
   // ==========================================================
 
-  const searchLocation =
-    useCallback(async () => {
-      const query =
-        locationText.trim();
 
-      Keyboard.dismiss();
+  const searchLocation = useCallback(async () => {
+    const query = locationText.trim();
 
-      if (!query) {
-        Alert.alert(
-          "Location Required",
-          "Please enter a location such as Gachibowli, Hyderabad."
-        );
+    Keyboard.dismiss();
+
+    if (!query) {
+      Toast.show({
+        type: "error",
+        text1: "Location Required",
+        text2: "Please enter a location such as Gachibowli, Hyderabad.",
+        position: "top",
+        visibilityTime: 2500,
+      });
+
+      return;
+    }
+
+    try {
+      setLocationError("");
+      setLocationLoading(true);
+
+      const results = await Location.geocodeAsync(query);
+
+      if (!results || results.length === 0) {
+        Toast.show({
+          type: "error",
+          text1: "Location Not Found",
+          text2: `We could not find "${query}". Please enter a more specific location.`,
+          position: "top",
+          visibilityTime: 2500,
+        });
 
         return;
       }
 
+      const result = results[0];
+
+      const latitude = toNumber(result.latitude);
+      const longitude = toNumber(result.longitude);
+
+      if (latitude === null || longitude === null) {
+        Toast.show({
+          type: "error",
+          text1: "Invalid Location",
+          text2: "The selected location does not have valid coordinates.",
+          position: "top",
+          visibilityTime: 2500,
+        });
+
+        return;
+      }
+
+      let displayAddress = query;
+
       try {
-        setLocationError("");
-        setLocationLoading(true);
-
-        const results =
-          await Location.geocodeAsync(
-            query
-          );
-
-        if (
-          !results ||
-          results.length ===
-            0
-        ) {
-          Alert.alert(
-            "Location Not Found",
-            `We could not find "${query}". Please enter a more specific location.`
-          );
-
-          return;
-        }
-
-        const result =
-          results[0];
-
-        const latitude =
-          toNumber(
-            result.latitude
-          );
-
-        const longitude =
-          toNumber(
-            result.longitude
-          );
-
-        if (
-          latitude === null ||
-          longitude === null
-        ) {
-          Alert.alert(
-            "Invalid Location",
-            "The selected location does not have valid coordinates."
-          );
-
-          return;
-        }
-
-        let displayAddress =
-          query;
-
-        try {
-          const addresses =
-            await Location.reverseGeocodeAsync(
-              {
-                latitude,
-                longitude,
-              }
-            );
-
-          if (
-            addresses &&
-            addresses.length >
-              0
-          ) {
-            const item =
-              addresses[0];
-
-            const formatted = [
-              item.name,
-              item.street,
-              item.district,
-              item.city,
-              item.region,
-            ]
-              .filter(Boolean)
-              .join(", ");
-
-            if (
-              formatted.trim()
-            ) {
-              displayAddress =
-                formatted;
-            }
-          }
-        } catch (error) {
-          console.log(
-            "SEARCH REVERSE GEOCODE ERROR:",
-            error
-          );
-        }
-
-        const location = {
+        const addresses = await Location.reverseGeocodeAsync({
           latitude,
           longitude,
-          address:
-            displayAddress,
-        };
+        });
 
-        // ------------------------------------------------------
-        // SET SELECTED LOCATION
-        // ------------------------------------------------------
+        if (addresses && addresses.length > 0) {
+          const item = addresses[0];
 
-        setSelectedLocation(
-          location
-        );
+          const formatted = [
+            item.name,
+            item.street,
+            item.district,
+            item.city,
+            item.region,
+          ]
+            .filter(Boolean)
+            .join(", ");
 
-        setLocationText(
-          displayAddress
-        );
-
-        // ------------------------------------------------------
-        // SAVE SELECTED LOCATION
-        // ------------------------------------------------------
-
-        await saveSelectedLocation(
-          location
-        );
-
-        // ------------------------------------------------------
-        // IMPORTANT:
-        // Load ALL foods and filter using this exact location.
-        // ------------------------------------------------------
-
-        await fetchNearbyFoods(
-          location
-        );
+          if (formatted.trim()) {
+            displayAddress = formatted;
+          }
+        }
       } catch (error) {
         console.log(
-          "SEARCH LOCATION ERROR:",
+          "SEARCH REVERSE GEOCODE ERROR:",
           error
         );
-
-        Alert.alert(
-          "Location Search Error",
-          "Unable to search this location. Please try again."
-        );
-      } finally {
-        setLocationLoading(
-          false
-        );
       }
-    }, [
-      locationText,
-      saveSelectedLocation,
-      fetchNearbyFoods,
-    ]);
+
+      const location = {
+        latitude,
+        longitude,
+        address: displayAddress,
+      };
+
+      setSelectedLocation(location);
+      setLocationText(displayAddress);
+
+      await saveSelectedLocation(location);
+
+      await Promise.all([
+        fetchNearbyFoods(location),
+        fetchTrendingFoods(location),
+      ]);
+
+    } catch (error) {
+      console.log("SEARCH LOCATION ERROR:", error);
+
+      Toast.show({
+        type: "error",
+        text1: "Location Search Error",
+        text2: "Unable to search this location. Please try again.",
+        position: "top",
+        visibilityTime: 2500,
+      });
+
+    } finally {
+      setLocationLoading(false);
+    }
+  }, [
+    locationText,
+    saveSelectedLocation,
+    fetchNearbyFoods,
+    fetchTrendingFoods,
+  ]);
 
   // ==========================================================
   // LOAD HOME
@@ -1453,60 +1397,41 @@ export default function HomeScreen() {
 
   const loadHomeData =
     useCallback(
-      async (
-        showLoader = true
-      ) => {
+      async (showLoader = true) => {
         try {
           if (showLoader) {
             setIsLoading(true);
           }
 
+          // Load user and notification data independently.
           await Promise.all([
             loadUser(),
             fetchUnreadCount(),
           ]);
 
-          let location =
-            await loadSavedLocation();
-
-          // ----------------------------------------------------
-          // No saved location:
-          // use current device location.
-          // ----------------------------------------------------
+          // Resolve the selected location before requesting food.
+          let location = await loadSavedLocation();
 
           if (!location) {
-            location =
-              await getCurrentLocation();
+            // GPS flow also saves the location and loads both food sections.
+            location = await getCurrentLocation();
           } else {
-            setSelectedLocation(
-              location
-            );
+            setSelectedLocation(location);
+            setLocationText(location.address || "");
 
-            setLocationText(
-              location.address ||
-                ""
-            );
+            await Promise.all([
+              fetchNearbyFoods(location),
+              fetchTrendingFoods(location),
+            ]);
           }
 
           if (!location) {
             setTopRatedFoods([]);
             setRecommendedFoods([]);
-
-            return;
+            setTrendingFoods([]);
           }
-
-          // ----------------------------------------------------
-          // Load ALL nearby foods.
-          // ----------------------------------------------------
-
-          await fetchNearbyFoods(
-            location
-          );
         } catch (error) {
-          console.log(
-            "HOME LOAD ERROR:",
-            error
-          );
+          console.log("HOME LOAD ERROR:", error);
         } finally {
           if (showLoader) {
             setIsLoading(false);
@@ -1521,6 +1446,7 @@ export default function HomeScreen() {
         loadSavedLocation,
         getCurrentLocation,
         fetchNearbyFoods,
+        fetchTrendingFoods,
       ]
     );
 
@@ -1560,9 +1486,8 @@ export default function HomeScreen() {
 
         if (location) {
           await Promise.all([
-            fetchNearbyFoods(
-              location
-            ),
+            fetchNearbyFoods(location),
+            fetchTrendingFoods(location),
             loadUser(),
             fetchUnreadCount(),
           ]);
@@ -1581,6 +1506,7 @@ export default function HomeScreen() {
       loadSavedLocation,
       getCurrentLocation,
       fetchNearbyFoods,
+      fetchTrendingFoods,
       loadUser,
       fetchUnreadCount,
     ]);
@@ -1659,11 +1585,11 @@ export default function HomeScreen() {
 
         if (
           normalized?.id ===
-            null ||
+          null ||
           normalized?.id ===
-            undefined ||
+          undefined ||
           normalized?.id ===
-            ""
+          ""
         ) {
           return;
         }
@@ -1692,6 +1618,15 @@ export default function HomeScreen() {
         "/Search_screen"
       );
     }, []);
+
+
+  // ============================================================
+  // SUBSCRIPTION SCREEN
+  // ============================================================
+
+  const openSubscription = useCallback(() => {
+    router.push("/Subscription_screen");
+  }, []);
 
   // ==========================================================
   // NOTIFICATIONS
@@ -1814,7 +1749,7 @@ export default function HomeScreen() {
             {distance !==
               undefined &&
               distance !==
-                null && (
+              null && (
                 <View
                   style={
                     styles.distanceBadge
@@ -2290,23 +2225,23 @@ export default function HomeScreen() {
 
               {unreadCount >
                 0 && (
-                <View
-                  style={
-                    styles.notificationBadge
-                  }
-                >
-                  <Text
+                  <View
                     style={
-                      styles.notificationText
+                      styles.notificationBadge
                     }
                   >
-                    {unreadCount >
-                    99
-                      ? "99+"
-                      : unreadCount}
-                  </Text>
-                </View>
-              )}
+                    <Text
+                      style={
+                        styles.notificationText
+                      }
+                    >
+                      {unreadCount >
+                        99
+                        ? "99+"
+                        : unreadCount}
+                    </Text>
+                  </View>
+                )}
             </TouchableOpacity>
           </View>
         </View>
@@ -2621,6 +2556,7 @@ export default function HomeScreen() {
           </View>
         </TouchableOpacity>
 
+
         {/* ====================================================
             RECOMMENDED HEADER
         ==================================================== */}
@@ -2681,7 +2617,7 @@ export default function HomeScreen() {
         ==================================================== */}
 
         {recommendedFoods.length >
-        0 ? (
+          0 ? (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={
@@ -2699,8 +2635,8 @@ export default function HomeScreen() {
                 <HorizontalFoodCard
                   key={String(
                     item?.id ??
-                      item?.food_id ??
-                      index
+                    item?.food_id ??
+                    index
                   )}
                   item={
                     item
@@ -2780,7 +2716,7 @@ export default function HomeScreen() {
         ==================================================== */}
 
         {topRatedFoods.length >
-        0 ? (
+          0 ? (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={
@@ -2798,8 +2734,8 @@ export default function HomeScreen() {
                 <HorizontalFoodCard
                   key={String(
                     item?.id ??
-                      item?.food_id ??
-                      index
+                    item?.food_id ??
+                    index
                   )}
                   item={
                     item
@@ -2815,6 +2751,67 @@ export default function HomeScreen() {
             text={`No food was found from kitchens within ${NEARBY_RADIUS_KM} km of this location.`}
           />
         )}
+
+        {/* ====================================================
+              TRENDING FOODS
+          ==================================================== */}
+
+        <View
+          style={[
+            styles.sectionHeader,
+            { marginTop: 28 },
+          ]}
+        >
+          <View style={styles.sectionHeaderLeft}>
+            <Text
+              style={[
+                styles.sectionTitle,
+                { color: textColor },
+              ]}
+            >
+              Trending Foods
+            </Text>
+
+            <Text
+              style={[
+                styles.sectionSubtitle,
+                { color: mutedColor },
+              ]}
+            >
+              Popular homemade dishes people are exploring
+            </Text>
+          </View>
+
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={openSearch}
+          >
+            <Text style={styles.seeAll}>See All</Text>
+          </TouchableOpacity>
+        </View>
+
+        {
+          trendingFoods.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.horizontalList}
+            >
+              {trendingFoods.map((item, index) => (
+                <HorizontalFoodCard
+                  key={String(item?.id ?? item?.food_id ?? index)}
+                  item={item}
+                />
+              ))}
+            </ScrollView>
+          ) : (
+            <EmptySection
+              icon="trending-up-outline"
+              title="No trending foods available"
+              text={`No trending dishes were found within ${NEARBY_RADIUS_KM} km of this location.`}
+            />
+          )
+        }
 
         <View
           style={
@@ -2841,8 +2838,8 @@ const styles =
     },
 
     scrollContent: {
-      paddingHorizontal: 17,
-      paddingBottom: 30,
+      paddingHorizontal: 18,
+      paddingBottom: 34,
     },
 
     // ========================================================
@@ -2852,10 +2849,9 @@ const styles =
     header: {
       flexDirection: "row",
       alignItems: "center",
-      justifyContent:
-        "space-between",
-      paddingTop: 9,
-      paddingBottom: 12,
+      justifyContent: "space-between",
+      paddingTop: 12,
+      paddingBottom: 16,
     },
 
     headerLeft: {
@@ -2947,10 +2943,15 @@ const styles =
     // ========================================================
 
     locationSearchCard: {
-      borderRadius: 20,
+      borderRadius: 22,
       borderWidth: 1,
-      padding: 12,
-      marginBottom: 20,
+      padding: 14,
+      marginBottom: 22,
+      shadowColor: "#000000",
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.035,
+      shadowRadius: 12,
+      elevation: 1,
     },
 
     locationSearchTop: {
@@ -2976,15 +2977,15 @@ const styles =
     },
 
     locationSmallTitle: {
-      fontSize: 8,
+      fontSize: 9,
       fontWeight: "900",
-      letterSpacing: 0.7,
+      letterSpacing: 1,
     },
 
     selectedLocationText: {
-      fontSize: 13,
+      fontSize: 14,
       fontWeight: "800",
-      marginTop: 3,
+      marginTop: 4,
     },
 
     gpsButton: {
@@ -3058,19 +3059,19 @@ const styles =
     // ========================================================
 
     welcomeSection: {
-      marginBottom: 17,
+      marginBottom: 19,
     },
 
     welcomeTitle: {
-      fontSize: 27,
+      fontSize: 29,
       fontWeight: "900",
-      letterSpacing: -0.8,
+      letterSpacing: -0.9,
     },
 
     welcomeSubtitle: {
       fontSize: 13,
-      lineHeight: 19,
-      marginTop: 5,
+      lineHeight: 20,
+      marginTop: 6,
     },
 
     // ========================================================
@@ -3084,7 +3085,7 @@ const styles =
       alignItems: "center",
       paddingLeft: 8,
       paddingRight: 7,
-      marginBottom: 29,
+      marginBottom: 22,
       borderWidth: 1,
       elevation: 2,
       shadowColor: "#000",
@@ -3143,14 +3144,15 @@ const styles =
     },
 
     sectionTitle: {
-      fontSize: 19,
+      fontSize: 20,
       fontWeight: "900",
-      letterSpacing: -0.3,
+      letterSpacing: -0.45,
     },
 
     sectionSubtitle: {
-      fontSize: 11,
-      marginTop: 4,
+      fontSize: 12,
+      lineHeight: 17,
+      marginTop: 5,
     },
 
     seeAll: {
@@ -3174,17 +3176,22 @@ const styles =
     // ========================================================
 
     foodCard: {
-      width: 190,
-      borderRadius: 22,
+      width: 202,
+      borderRadius: 23,
       marginRight: 14,
       padding: 8,
       borderWidth: 1,
       overflow: "hidden",
+      shadowColor: "#000000",
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.045,
+      shadowRadius: 10,
+      elevation: 2,
     },
 
     foodImageWrapper: {
       width: "100%",
-      height: 143,
+      height: 151,
       borderRadius: 17,
       overflow: "hidden",
       position: "relative",
@@ -3259,12 +3266,13 @@ const styles =
     foodName: {
       fontSize: 15,
       fontWeight: "800",
-      letterSpacing: -0.2,
+      letterSpacing: -0.25,
     },
 
     foodDescription: {
-      fontSize: 10,
-      marginTop: 4,
+      fontSize: 11,
+      lineHeight: 15,
+      marginTop: 5,
     },
 
     foodFooter: {
@@ -3277,8 +3285,9 @@ const styles =
 
     foodPrice: {
       color: COLORS.orange,
-      fontSize: 17,
+      fontSize: 18,
       fontWeight: "900",
+      letterSpacing: -0.3,
     },
 
     viewButton: {
@@ -3363,6 +3372,119 @@ const styles =
       marginTop: 5,
       fontSize: 11,
       textAlign: "center",
+    },
+    // ========================================================
+    // PREMIUM MEMBERSHIP BANNER
+    // ========================================================
+
+    subscriptionBanner: {
+      borderRadius: 24,
+      marginBottom: 28,
+      overflow: "hidden",
+      shadowColor: "#C2410C",
+      shadowOffset: { width: 0, height: 7 },
+      shadowOpacity: 0.18,
+      shadowRadius: 14,
+      elevation: 5,
+    },
+
+    subscriptionBannerGradient: {
+      paddingHorizontal: 18,
+      paddingTop: 17,
+      paddingBottom: 16,
+      overflow: "hidden",
+    },
+
+    subscriptionGlow: {
+      position: "absolute",
+      width: 170,
+      height: 170,
+      borderRadius: 85,
+      right: -65,
+      top: -75,
+      backgroundColor: "rgba(255,255,255,0.10)",
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.12)",
+    },
+
+    subscriptionBannerTop: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      marginBottom: 16,
+    },
+
+    subscriptionBannerIcon: {
+      width: 46,
+      height: 46,
+      borderRadius: 15,
+      backgroundColor: "rgba(255,255,255,0.18)",
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.18)",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+
+    subscriptionMemberPill: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRadius: 20,
+      backgroundColor: "rgba(255,255,255,0.16)",
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.20)",
+    },
+
+    subscriptionMemberPillText: {
+      color: COLORS.white,
+      fontSize: 9,
+      fontWeight: "900",
+      letterSpacing: 1,
+    },
+
+    subscriptionBannerTitle: {
+      color: COLORS.white,
+      fontSize: 22,
+      lineHeight: 27,
+      fontWeight: "900",
+      letterSpacing: -0.55,
+    },
+
+    subscriptionBannerSubtitle: {
+      color: "rgba(255,255,255,0.91)",
+      fontSize: 12,
+      lineHeight: 18,
+      marginTop: 5,
+    },
+
+    subscriptionBannerFooter: {
+      borderTopWidth: 1,
+      borderTopColor: "rgba(255,255,255,0.25)",
+      marginTop: 17,
+      paddingTop: 13,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 10,
+    },
+
+    subscriptionBannerButtonText: {
+      flex: 1,
+      color: COLORS.white,
+      fontSize: 11,
+      lineHeight: 16,
+      fontWeight: "800",
+    },
+
+    subscriptionArrow: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      backgroundColor: COLORS.white,
+      alignItems: "center",
+      justifyContent: "center",
     },
 
     // ========================================================

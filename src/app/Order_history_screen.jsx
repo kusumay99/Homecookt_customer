@@ -1,7 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Image,
   RefreshControl,
@@ -14,649 +19,557 @@ import {
 
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { LinearGradient } from "expo-linear-gradient";
+import { router } from "expo-router";
+import { SafeAreaView } from "react-native-safe-area-context";
+
+import { useApp } from "./_layout";
 
 // ============================================================
-// API
+// API CONFIGURATION
 // ============================================================
 
 const BASE_URL = "https://api.homecookt.com";
 
-// Change this only if your backend uses a different
-// order-history endpoint.
-const ORDERS_ENDPOINT = "/api/v1/orders";
+const ORDERS_ENDPOINT = "/api/v1/myorders";
+
+const LIMIT = 20;
 
 // ============================================================
-// COLORS
+// AUTH TOKEN
 // ============================================================
 
-const COLORS = {
-  orange: "#FF8A00",
-  gold: "#FFC107",
-  green: "#22C55E",
+const getToken = async () => {
+  const token =
+    (await AsyncStorage.getItem("access_token")) ||
+    (await AsyncStorage.getItem("accessToken")) ||
+    (await AsyncStorage.getItem("token"));
 
-  background: "#F8F8F8",
-  darkBackground: "#111111",
-
-  card: "#FFFFFF",
-  darkCard: "#1E1E1E",
-
-  foreground: "#222222",
-  darkForeground: "#FFFFFF",
-
-  mutedForeground: "#888888",
-  darkMutedForeground: "#AAAAAA",
-
-  muted: "#F1F1F1",
-  darkMuted: "#2A2420",
-
-  border: "#EEEEEE",
-  darkBorder: "#333333",
-
-  destructive: "#EF4444",
+  return token;
 };
 
 // ============================================================
-// ORDER HISTORY SCREEN
+// STATUS HELPERS
 // ============================================================
 
-const OrderHistoryScreen = ({ navigation }) => {
-  // ==========================================================
-  // STATE
-  // ==========================================================
+const normalizeStatus = (status) => {
+  return String(status || "pending")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+};
+
+const getStatusDetails = (status) => {
+  const normalized = normalizeStatus(status);
+
+  const statusMap = {
+    pending: {
+      label: "Pending",
+      color: "#D97706",
+      background: "#FEF3C7",
+      icon: "time-outline",
+    },
+
+    waiting_kitchen_confirmation: {
+      label: "Awaiting Confirmation",
+      color: "#D97706",
+      background: "#FEF3C7",
+      icon: "time-outline",
+    },
+
+    confirmed: {
+      label: "Confirmed",
+      color: "#2563EB",
+      background: "#DBEAFE",
+      icon: "checkmark-circle-outline",
+    },
+
+    preparing: {
+      label: "Preparing",
+      color: "#EA580C",
+      background: "#FFEDD5",
+      icon: "restaurant-outline",
+    },
+
+    ready: {
+      label: "Ready",
+      color: "#7C3AED",
+      background: "#EDE9FE",
+      icon: "bag-check-outline",
+    },
+
+    out_for_delivery: {
+      label: "Out for Delivery",
+      color: "#0284C7",
+      background: "#E0F2FE",
+      icon: "bicycle-outline",
+    },
+
+    completed: {
+      label: "Completed",
+      color: "#16A34A",
+      background: "#DCFCE7",
+      icon: "checkmark-done-circle-outline",
+    },
+
+    delivered: {
+      label: "Delivered",
+      color: "#16A34A",
+      background: "#DCFCE7",
+      icon: "checkmark-done-circle-outline",
+    },
+
+    cancelled: {
+      label: "Cancelled",
+      color: "#DC2626",
+      background: "#FEE2E2",
+      icon: "close-circle-outline",
+    },
+
+    canceled: {
+      label: "Cancelled",
+      color: "#DC2626",
+      background: "#FEE2E2",
+      icon: "close-circle-outline",
+    },
+
+    rejected: {
+      label: "Rejected",
+      color: "#DC2626",
+      background: "#FEE2E2",
+      icon: "close-circle-outline",
+    },
+  };
+
+  return (
+    statusMap[normalized] || {
+      label: normalized
+        .replace(/_/g, " ")
+        .replace(/\b\w/g, (char) => char.toUpperCase()),
+      color: "#64748B",
+      background: "#F1F5F9",
+      icon: "receipt-outline",
+    }
+  );
+};
+
+const canTrackOrder = (status) => {
+  const normalized = normalizeStatus(status);
+
+  return ![
+    "cancelled",
+    "canceled",
+    "rejected",
+  ].includes(normalized);
+};
+
+// ============================================================
+// FORMAT DATE
+// ============================================================
+
+const formatDate = (value) => {
+  if (!value) return "Date unavailable";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return String(value);
+  }
+
+  return date.toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
+
+// ============================================================
+// FORMAT CURRENCY
+// ============================================================
+
+const formatAmount = (value, currency) => {
+  const amount = Number(value);
+
+  if (!Number.isFinite(amount)) {
+    return "—";
+  }
+
+  const symbol =
+    currency === "GBP"
+      ? "£"
+      : currency === "USD"
+        ? "$"
+        : currency === "EUR"
+          ? "€"
+          : currency === "INR"
+            ? "₹"
+            : currency
+              ? `${currency} `
+              : "£";
+
+  return `${symbol}${amount.toFixed(2)}`;
+};
+
+// ============================================================
+// ORDER HELPERS
+// ============================================================
+
+const getOrderStatus = (order) => {
+  return (
+    order?.order_status ??
+    order?.status ??
+    "pending"
+  );
+};
+
+const getOrderItems = (order) => {
+  const items =
+    order?.items ??
+    order?.order_items ??
+    order?.food_items ??
+    [];
+
+  return Array.isArray(items) ? items : [];
+};
+
+const getKitchenName = (order) => {
+  return (
+    order?.kitchen_name ||
+    order?.kitchen?.kitchen_name ||
+    order?.kitchen?.name ||
+    "HomeCookt Kitchen"
+  );
+};
+
+const getOrderTotal = (order) => {
+  return (
+    order?.total_price ??
+    order?.total_amount ??
+    order?.grand_total ??
+    order?.total ??
+    0
+  );
+};
+
+const getItemName = (item) => {
+  return (
+    item?.food_name ||
+    item?.item_name ||
+    item?.name ||
+    item?.food?.food_name ||
+    "Food item"
+  );
+};
+
+const getItemQuantity = (item) => {
+  return item?.quantity ?? item?.qty ?? 1;
+};
+
+const getImageUrl = (order) => {
+  const image =
+    order?.kitchen_photo ||
+    order?.kitchen_image ||
+    order?.kitchen?.kitchen_photo ||
+    order?.kitchen?.image ||
+    null;
+
+  if (!image || typeof image !== "string") {
+    return null;
+  }
+
+  if (/^https?:\/\//i.test(image)) {
+    return image;
+  }
+
+  return `${BASE_URL}/${image.replace(/^\/+/, "")}`;
+};
+
+// ============================================================
+// MAIN SCREEN
+// ============================================================
+
+export default function OrderHistoryScreen() {
+  const { isDarkMode } = useApp();
 
   const [orders, setOrders] = useState([]);
 
-  const [isLoading, setIsLoading] =
-    useState(true);
+  const [loading, setLoading] = useState(true);
 
-  const [isRefreshing, setIsRefreshing] =
-    useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
-  // Replace this with your global theme context later.
-  const [isDark, setIsDark] =
-    useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const [page, setPage] = useState(1);
+
+  const [hasMore, setHasMore] = useState(false);
+
+  const [error, setError] = useState("");
+
+  const [toast, setToast] = useState(null);
+
+  const toastTimer = useRef(null);
+
+  const requestInProgress = useRef(false);
+
+  // ==========================================================
+  // THEME
+  // ==========================================================
+
+  const theme = {
+    background: isDarkMode ? "#0F0E0D" : "#FEF8F3",
+
+    card: isDarkMode ? "#1C1B1A" : "#FFFFFF",
+
+    text: isDarkMode ? "#FFFFFF" : "#1F2937",
+
+    secondary: isDarkMode ? "#B8B8B8" : "#64748B",
+
+    border: isDarkMode ? "#353331" : "#EDE5DD",
+
+    soft: isDarkMode ? "#292725" : "#FFF7ED",
+
+    orange: "#F97316",
+  };
+
+  // ==========================================================
+  // TOAST MESSAGE
+  // ==========================================================
+
+  const showToast = useCallback((message, type = "error") => {
+    if (toastTimer.current) {
+      clearTimeout(toastTimer.current);
+    }
+
+    setToast({
+      message,
+      type,
+    });
+
+    toastTimer.current = setTimeout(() => {
+      setToast(null);
+    }, 3000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current) {
+        clearTimeout(toastTimer.current);
+      }
+    };
+  }, []);
 
   // ==========================================================
   // FETCH ORDERS
   // ==========================================================
 
-  const fetchOrders = async (
-    showLoader = true
-  ) => {
-    try {
-      if (showLoader) {
-        setIsLoading(true);
-      }
+  const fetchOrders = useCallback(
+    async (requestedPage = 1, mode = "initial") => {
+      if (requestInProgress.current) return;
 
-      // ------------------------------------------------------
-      // GET TOKEN
-      // ------------------------------------------------------
-
-      const token =
-        await AsyncStorage.getItem(
-          "access_token"
-        );
-
-      if (!token) {
-        setOrders([]);
-
-        Alert.alert(
-          "Login Required",
-          "Please login to view your orders.",
-          [
-            {
-              text: "OK",
-              onPress: () => {
-                navigation?.navigate?.(
-                  "Login"
-                );
-              },
-            },
-          ]
-        );
-
-        return;
-      }
-
-      // ------------------------------------------------------
-      // API REQUEST
-      // ------------------------------------------------------
-
-      const response = await fetch(
-        `${BASE_URL}${ORDERS_ENDPOINT}`,
-        {
-          method: "GET",
-
-          headers: {
-            Accept: "application/json",
-
-            Authorization:
-              `Bearer ${token}`,
-          },
-        }
-      );
-
-      console.log(
-        "Orders status:",
-        response.status
-      );
-
-      const responseText =
-        await response.text();
-
-      console.log(
-        "Orders response:",
-        responseText
-      );
-
-      // ------------------------------------------------------
-      // TOKEN EXPIRED
-      // ------------------------------------------------------
-
-      if (response.status === 401) {
-        Alert.alert(
-          "Session Expired",
-          "Please login again.",
-          [
-            {
-              text: "OK",
-              onPress: async () => {
-                await AsyncStorage.multiRemove(
-                  [
-                    "access_token",
-                    "refresh_token",
-                  ]
-                );
-
-                navigation?.reset?.({
-                  index: 0,
-                  routes: [
-                    {
-                      name: "Login",
-                    },
-                  ],
-                });
-              },
-            },
-          ]
-        );
-
-        return;
-      }
-
-      // ------------------------------------------------------
-      // OTHER HTTP ERROR
-      // ------------------------------------------------------
-
-      if (!response.ok) {
-        throw new Error(
-          `Failed to fetch orders. Status: ${response.status}`
-        );
-      }
-
-      // ------------------------------------------------------
-      // PARSE JSON
-      // ------------------------------------------------------
-
-      let data;
+      requestInProgress.current = true;
 
       try {
-        data = JSON.parse(
-          responseText
+        if (mode === "refresh") {
+          setRefreshing(true);
+        } else if (mode === "more") {
+          setLoadingMore(true);
+        } else {
+          setLoading(true);
+        }
+
+        setError("");
+
+        const token = await getToken();
+
+        if (!token) {
+          throw new Error("Please log in to view your orders.");
+        }
+
+        const response = await fetch(
+          `${BASE_URL}${ORDERS_ENDPOINT}?page=${requestedPage}&limit=${LIMIT}`,
+          {
+            method: "GET",
+
+            headers: {
+              Accept: "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+          }
         );
-      } catch (error) {
-        throw new Error(
-          "Invalid response received from server."
-        );
+
+        const result = await response.json().catch(() => null);
+
+        if (!response.ok) {
+          throw new Error(
+            typeof result?.detail === "string"
+              ? result.detail
+              : result?.message ||
+                "Unable to fetch order history."
+          );
+        }
+
+        if (result?.success === false) {
+          throw new Error(
+            result?.message || "Unable to fetch orders."
+          );
+        }
+
+        let orderList = [];
+
+        if (Array.isArray(result)) {
+          orderList = result;
+        } else if (Array.isArray(result?.orders)) {
+          orderList = result.orders;
+        } else if (Array.isArray(result?.data)) {
+          orderList = result.data;
+        } else if (Array.isArray(result?.results)) {
+          orderList = result.results;
+        } else if (Array.isArray(result?.data?.orders)) {
+          orderList = result.data.orders;
+        } else if (Array.isArray(result?.data?.results)) {
+          orderList = result.data.results;
+        }
+
+        if (mode === "more") {
+          setOrders((previous) => {
+            const combined = [...previous, ...orderList];
+
+            const seen = new Set();
+
+            return combined.filter((item) => {
+              const id = item?.order_id ?? item?.id;
+
+              if (id == null) return true;
+
+              const key = String(id);
+
+              if (seen.has(key)) return false;
+
+              seen.add(key);
+
+              return true;
+            });
+          });
+        } else {
+          setOrders(orderList);
+        }
+
+        setPage(requestedPage);
+
+        const total =
+          result?.total ??
+          result?.data?.total;
+
+        if (typeof result?.has_more === "boolean") {
+          setHasMore(result.has_more);
+        } else if (
+          total != null &&
+          Number.isFinite(Number(total))
+        ) {
+          setHasMore(requestedPage * LIMIT < Number(total));
+        } else {
+          setHasMore(orderList.length === LIMIT);
+        }
+      } catch (err) {
+        const message =
+          err?.message || "Something went wrong.";
+
+        setError(message);
+
+        showToast(message, "error");
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+        setLoadingMore(false);
+
+        requestInProgress.current = false;
       }
-
-      console.log(
-        "Parsed orders:",
-        data
-      );
-
-      // ------------------------------------------------------
-      // SUPPORT MULTIPLE RESPONSE FORMATS
-      // ------------------------------------------------------
-
-      let orderList = [];
-
-      if (Array.isArray(data)) {
-        orderList = data;
-      } else if (
-        Array.isArray(data?.data)
-      ) {
-        orderList = data.data;
-      } else if (
-        Array.isArray(data?.orders)
-      ) {
-        orderList = data.orders;
-      } else if (
-        Array.isArray(data?.results)
-      ) {
-        orderList = data.results;
-      }
-
-      setOrders(orderList);
-    } catch (error) {
-      console.log(
-        "Fetch orders error:",
-        error
-      );
-
-      setOrders([]);
-
-      Alert.alert(
-        "Unable to Load Orders",
-        error?.message ||
-          "Something went wrong while loading your orders."
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    },
+    [showToast]
+  );
 
   // ==========================================================
   // INITIAL LOAD
   // ==========================================================
 
   useEffect(() => {
-    fetchOrders();
-  }, []);
+    fetchOrders(1, "initial");
+  }, [fetchOrders]);
 
   // ==========================================================
-  // REFRESH WHEN SCREEN GETS FOCUS
+  // REFRESH
   // ==========================================================
 
-  useFocusEffect(
-    useCallback(() => {
-      fetchOrders(false);
-    }, [])
-  );
-
-  // ==========================================================
-  // PULL TO REFRESH
-  // ==========================================================
-
-  const handleRefresh = async () => {
-    try {
-      setIsRefreshing(true);
-
-      await fetchOrders(false);
-    } finally {
-      setIsRefreshing(false);
-    }
+  const handleRefresh = () => {
+    fetchOrders(1, "refresh");
   };
 
   // ==========================================================
-  // OPEN ORDER TRACKING
+  // LOAD MORE
   // ==========================================================
 
-  const openOrderTracking = (
-    order
-  ) => {
-    navigation.navigate(
-      "OrderTracking",
-      {
-        order,
-      }
-    );
-  };
-
-  // ==========================================================
-  // GET ORDER ID
-  // ==========================================================
-
-  const getOrderId = (order) => {
-    return String(
-      order?.id ??
-        order?.order_id ??
-        order?._id ??
-        ""
-    );
-  };
-
-  // ==========================================================
-  // GET CHEF
-  // ==========================================================
-
-  const getChef = (order) => {
-    return (
-      order?.chef ??
-      order?.cook ??
-      order?.kitchen_owner ??
-      {}
-    );
-  };
-
-  // ==========================================================
-  // GET CHEF NAME
-  // ==========================================================
-
-  const getChefName = (order) => {
-    const chef = getChef(order);
-
-    return (
-      chef?.name ??
-      chef?.full_name ??
-      order?.chef_name ??
-      order?.cook_name ??
-      "Home Chef"
-    );
-  };
-
-  // ==========================================================
-  // GET CHEF IMAGE
-  // ==========================================================
-
-  const getChefImage = (order) => {
-    const chef = getChef(order);
-
-    const image =
-      chef?.image ??
-      chef?.profile_photo ??
-      chef?.profile_image ??
-      chef?.photo ??
-      order?.chef_image ??
-      "";
-
-    if (!image) {
-      return null;
-    }
-
-    const imageString =
-      String(image);
-
+  const handleLoadMore = () => {
     if (
-      imageString.startsWith(
-        "http://"
-      ) ||
-      imageString.startsWith(
-        "https://"
-      )
+      !hasMore ||
+      loading ||
+      refreshing ||
+      loadingMore
     ) {
-      return imageString;
+      return;
     }
 
-    return `${BASE_URL}/${imageString.replace(
-      /^\/+/,
-      ""
-    )}`;
+    fetchOrders(page + 1, "more");
   };
 
   // ==========================================================
-  // GET STATUS
+  // TRACK ORDER
   // ==========================================================
 
-  const getOrderStatus = (
-    order
-  ) => {
-    return (
-      order?.status ??
-      order?.order_status ??
-      ""
-    );
-  };
+  const handleTrackOrder = (order) => {
+    router.push({
+      pathname: "/Order_tracking_screen",
 
-  // ==========================================================
-  // NORMALIZE STATUS
-  // ==========================================================
-
-  const normalizeStatus = (
-    status
-  ) => {
-    return String(status)
-      .toLowerCase()
-      .replace(/[\s-]+/g, "_");
-  };
-
-  // ==========================================================
-  // STATUS LABEL
-  // ==========================================================
-
-  const getStatusLabel = (
-    status
-  ) => {
-    const normalized =
-      normalizeStatus(status);
-
-    const labels = {
-      pending: "Pending",
-
-      confirmed: "Confirmed",
-
-      preparing: "Preparing",
-
-      ready: "Ready",
-
-      out_for_delivery:
-        "Out for Delivery",
-
-      outfordelivery:
-        "Out for Delivery",
-
-      delivered: "Delivered",
-
-      cancelled: "Cancelled",
-
-      canceled: "Cancelled",
-    };
-
-    return (
-      labels[normalized] ||
-      status ||
-      "Pending"
-    );
-  };
-
-  // ==========================================================
-  // STATUS COLOR
-  // ==========================================================
-
-  const getStatusColor = (
-    status
-  ) => {
-    const normalized =
-      normalizeStatus(status);
-
-    if (
-      normalized ===
-      "delivered"
-    ) {
-      return COLORS.green;
-    }
-
-    if (
-      normalized ===
-        "out_for_delivery" ||
-      normalized ===
-        "outfordelivery"
-    ) {
-      return COLORS.orange;
-    }
-
-    if (
-      normalized ===
-        "cancelled" ||
-      normalized ===
-        "canceled"
-    ) {
-      return COLORS.destructive;
-    }
-
-    return COLORS.gold;
-  };
-
-  // ==========================================================
-  // GET ORDER ITEMS
-  // ==========================================================
-
-  const getOrderItems = (
-    order
-  ) => {
-    if (
-      Array.isArray(
-        order?.items
-      )
-    ) {
-      return order.items;
-    }
-
-    if (
-      Array.isArray(
-        order?.order_items
-      )
-    ) {
-      return order.order_items;
-    }
-
-    if (
-      Array.isArray(
-        order?.cart_items
-      )
-    ) {
-      return order.cart_items;
-    }
-
-    return [];
-  };
-
-  // ==========================================================
-  // GET DISH NAME
-  // ==========================================================
-
-  const getDishName = (
-    item
-  ) => {
-    const dish =
-      item?.dish ??
-      item?.food ??
-      item?.food_item ??
-      {};
-
-    return (
-      dish?.name ??
-      dish?.food_name ??
-      dish?.dish_name ??
-      item?.name ??
-      item?.food_name ??
-      "Item"
-    );
-  };
-
-  // ==========================================================
-  // GET QUANTITY
-  // ==========================================================
-
-  const getQuantity = (
-    item
-  ) => {
-    return (
-      item?.quantity ??
-      item?.qty ??
-      1
-    );
-  };
-
-  // ==========================================================
-  // GET TOTAL
-  // ==========================================================
-
-  const getTotal = (
-    order
-  ) => {
-    const total =
-      order?.total_amount ??
-      order?.total ??
-      order?.grand_total ??
-      order?.amount ??
-      0;
-
-    const numericTotal =
-      Number(total);
-
-    if (
-      Number.isNaN(
-        numericTotal
-      )
-    ) {
-      return "0";
-    }
-
-    return numericTotal.toFixed(
-      2
-    );
-  };
-
-  // ==========================================================
-  // FALLBACK CHEF IMAGE
-  // ==========================================================
-
-  const ChefImage = ({
-    order,
-  }) => {
-    const image =
-      getChefImage(order);
-
-    if (image) {
-      return (
-        <Image
-          source={{
-            uri: image,
-          }}
-          style={styles.chefImage}
-          resizeMode="cover"
-        />
-      );
-    }
-
-    return (
-      <View
-        style={[
-          styles.chefImage,
-          styles.chefImagePlaceholder,
-        ]}
-      >
-        <Ionicons
-          name="person"
-          size={24}
-          color="#888888"
-        />
-      </View>
-    );
+      params: {
+        order: JSON.stringify(order),
+      },
+    });
   };
 
   // ==========================================================
   // STATUS BADGE
   // ==========================================================
 
-  const StatusBadge = ({
-    status,
-  }) => {
-    const color =
-      getStatusColor(status);
+  const renderStatusBadge = (status) => {
+    const details = getStatusDetails(status);
 
     return (
       <View
         style={[
           styles.statusBadge,
           {
-            backgroundColor:
-              `${color}1F`,
+            backgroundColor: isDarkMode
+              ? `${details.color}25`
+              : details.background,
           },
         ]}
       >
+        <Ionicons
+          name={details.icon}
+          size={15}
+          color={details.color}
+        />
+
         <Text
           style={[
-            styles.statusBadgeText,
+            styles.statusText,
             {
-              color,
+              color: isDarkMode
+                ? "#FFFFFF"
+                : details.color,
             },
           ]}
         >
-          {getStatusLabel(
-            status
-          )}
+          {details.label}
         </Text>
       </View>
     );
@@ -666,608 +579,465 @@ const OrderHistoryScreen = ({ navigation }) => {
   // ORDER CARD
   // ==========================================================
 
-  const renderOrder = ({
-    item: order,
-  }) => {
-    const orderId =
-      getOrderId(order);
+  const renderOrder = ({ item }) => {
+    const status = getOrderStatus(item);
 
-    const chefName =
-      getChefName(order);
+    const items = getOrderItems(item);
 
-    const status =
-      getOrderStatus(order);
+    const kitchenName = getKitchenName(item);
 
-    const items =
-      getOrderItems(order);
+    const imageUrl = getImageUrl(item);
 
-    const isDelivered =
-      normalizeStatus(
-        status
-      ) === "delivered";
+    const orderDate =
+      item?.created_at ??
+      item?.order_date ??
+      item?.createdAt;
 
-    return (
-      <TouchableOpacity
-        activeOpacity={0.85}
-        onPress={() =>
-          openOrderTracking(
-            order
-          )
-        }
-        style={[
-          styles.orderCard,
-          {
-            backgroundColor:
-              isDark
-                ? COLORS.darkCard
-                : COLORS.card,
+    const total = getOrderTotal(item);
 
-            borderColor:
-              isDark
-                ? "rgba(255,193,7,0.12)"
-                : "rgba(255,193,7,0.15)",
-          },
-        ]}
-      >
-        {/* ==================================================
-            TOP ROW
-        ================================================== */}
-
-        <View style={styles.topRow}>
-          {/* Chef Image */}
-
-          <ChefImage
-            order={order}
-          />
-
-          {/* Chef Information */}
-
-          <View
-            style={
-              styles.chefInfo
-            }
-          >
-            <Text
-              style={[
-                styles.chefName,
-                {
-                  color: isDark
-                    ? COLORS.darkForeground
-                    : COLORS.foreground,
-                },
-              ]}
-              numberOfLines={1}
-            >
-              {chefName}
-            </Text>
-
-            <Text
-              style={[
-                styles.orderId,
-                {
-                  color:
-                    COLORS.mutedForeground,
-                },
-              ]}
-              numberOfLines={1}
-            >
-              Order #
-              {orderId.toUpperCase()}
-            </Text>
-          </View>
-
-          {/* Status */}
-
-          <StatusBadge
-            status={status}
-          />
-        </View>
-
-        {/* ==================================================
-            ITEMS
-        ================================================== */}
-
-        {items.length > 0 && (
-          <View
-            style={styles.itemsContainer}
-          >
-            {items.map(
-              (
-                item,
-                index
-              ) => (
-                <View
-                  key={`${getDishName(
-                    item
-                  )}-${index}`}
-                  style={[
-                    styles.itemChip,
-                    {
-                      backgroundColor:
-                        isDark
-                          ? COLORS.darkMuted
-                          : COLORS.muted,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.itemChipText,
-                      {
-                        color:
-                          isDark
-                            ? COLORS.darkForeground
-                            : COLORS.foreground,
-                      },
-                    ]}
-                    numberOfLines={
-                      1
-                    }
-                  >
-                    {getDishName(
-                      item
-                    )}{" "}
-                    x
-                    {getQuantity(
-                      item
-                    )}
-                  </Text>
-                </View>
-              )
-            )}
-          </View>
-        )}
-
-        {/* ==================================================
-            BOTTOM ROW
-        ================================================== */}
-
-        <View
-          style={
-            styles.bottomRow
-          }
-        >
-          {/* Total */}
-
-          <Text
-            style={styles.totalAmount}
-          >
-            ₹{getTotal(order)}
-          </Text>
-
-          {/* Track / Reorder */}
-
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() =>
-              openOrderTracking(
-                order
-              )
-            }
-            style={
-              styles.trackButton
-            }
-          >
-            <Text
-              style={
-                styles.trackButtonText
-              }
-            >
-              {isDelivered
-                ? "Reorder"
-                : "Track Order"}
-            </Text>
-
-            <Ionicons
-              name="chevron-forward"
-              size={16}
-              color={
-                COLORS.orange
-              }
-            />
-          </TouchableOpacity>
-        </View>
-      </TouchableOpacity>
-    );
-  };
-
-  // ==========================================================
-  // KEY EXTRACTOR
-  // ==========================================================
-
-  const keyExtractor = (
-    item,
-    index
-  ) => {
-    return (
-      getOrderId(item) ||
-      String(index)
-    );
-  };
-
-  // ==========================================================
-  // LOADING UI
-  // ==========================================================
-
-  if (isLoading) {
     return (
       <View
         style={[
-          styles.container,
+          styles.orderCard,
           {
-            backgroundColor:
-              isDark
-                ? COLORS.darkBackground
-                : COLORS.background,
+            backgroundColor: theme.card,
+            borderColor: theme.border,
           },
         ]}
       >
-        <StatusBar
-          barStyle={
-            isDark
-              ? "light-content"
-              : "dark-content"
-          }
-        />
+        {/* Kitchen information */}
 
-        {/* Header */}
+        <View style={styles.kitchenRow}>
+          <View
+            style={[
+              styles.kitchenImageContainer,
+              {
+                backgroundColor: theme.soft,
+              },
+            ]}
+          >
+            {imageUrl ? (
+              <Image
+                source={{ uri: imageUrl }}
+                style={styles.kitchenImage}
+                resizeMode="cover"
+              />
+            ) : (
+              <Ionicons
+                name="restaurant-outline"
+                size={28}
+                color={theme.orange}
+              />
+            )}
+          </View>
+
+          <View style={styles.kitchenInfo}>
+            <Text
+              style={[
+                styles.kitchenName,
+                { color: theme.text },
+              ]}
+              numberOfLines={2}
+            >
+              {kitchenName}
+            </Text>
+
+            <View style={styles.dateRow}>
+              <Ionicons
+                name="calendar-outline"
+                size={15}
+                color={theme.secondary}
+              />
+
+              <Text
+                style={[
+                  styles.dateText,
+                  { color: theme.secondary },
+                ]}
+              >
+                {formatDate(orderDate)}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        {/* Status */}
+
+        <View style={styles.statusContainer}>
+          {renderStatusBadge(status)}
+        </View>
 
         <View
           style={[
-            styles.header,
-            {
-              backgroundColor:
-                isDark
-                  ? COLORS.darkCard
-                  : COLORS.card,
+            styles.divider,
+            { backgroundColor: theme.border },
+          ]}
+        />
 
-              borderBottomColor:
-                isDark
-                  ? COLORS.darkBorder
-                  : COLORS.border,
-            },
+        {/* Food items */}
+
+        <Text
+          style={[
+            styles.sectionLabel,
+            { color: theme.text },
           ]}
         >
-          <TouchableOpacity
-            style={
-              styles.headerBackButton
-            }
-            onPress={() =>
-              navigation?.goBack?.()
-            }
-          >
-            <Ionicons
-              name="arrow-back"
-              size={24}
-              color={
-                isDark
-                  ? COLORS.darkForeground
-                  : COLORS.foreground
-              }
-            />
-          </TouchableOpacity>
+          Ordered Items
+        </Text>
 
+        {items.length > 0 ? (
+          items.map((food, index) => (
+            <View
+              key={String(
+                food?.order_item_id ??
+                  food?.id ??
+                  index
+              )}
+              style={styles.foodRow}
+            >
+              <View
+                style={[
+                  styles.quantityBox,
+                  {
+                    backgroundColor: theme.soft,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.quantityText,
+                    { color: theme.orange },
+                  ]}
+                >
+                  {getItemQuantity(food)}x
+                </Text>
+              </View>
+
+              <Text
+                style={[
+                  styles.foodName,
+                  { color: theme.text },
+                ]}
+                numberOfLines={2}
+              >
+                {getItemName(food)}
+              </Text>
+            </View>
+          ))
+        ) : (
           <Text
             style={[
-              styles.headerTitle,
-              {
-                color: isDark
-                  ? COLORS.darkForeground
-                  : COLORS.foreground,
-              },
+              styles.noItemsText,
+              { color: theme.secondary },
             ]}
           >
-            My Orders
+            No item details available
           </Text>
-
-          <View
-            style={
-              styles.headerSpacer
-            }
-          />
-        </View>
+        )}
 
         <View
-          style={
-            styles.loadingContainer
-          }
-        >
-          <ActivityIndicator
-            size="large"
-            color={COLORS.orange}
-          />
+          style={[
+            styles.divider,
+            { backgroundColor: theme.border },
+          ]}
+        />
+
+        {/* Total amount */}
+
+        <View style={styles.totalRow}>
+          <Text
+            style={[
+              styles.totalLabel,
+              { color: theme.secondary },
+            ]}
+          >
+            Total Amount
+          </Text>
 
           <Text
             style={[
-              styles.loadingText,
-              {
-                color: isDark
-                  ? COLORS.darkForeground
-                  : COLORS.foreground,
-              },
+              styles.totalAmount,
+              { color: theme.text },
             ]}
           >
-            Loading your orders...
+            {formatAmount(total, item?.currency)}
           </Text>
         </View>
+
+        {/* Track Order */}
+
+        {canTrackOrder(status) && (
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => handleTrackOrder(item)}
+            style={styles.trackButton}
+          >
+            <LinearGradient
+              colors={["#F97316", "#EA580C"]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.trackGradient}
+            >
+              <Ionicons
+                name="navigate-outline"
+                size={20}
+                color="#FFFFFF"
+              />
+
+              <Text style={styles.trackText}>
+                Track Order
+              </Text>
+
+              <Ionicons
+                name="chevron-forward"
+                size={19}
+                color="#FFFFFF"
+              />
+            </LinearGradient>
+          </TouchableOpacity>
+        )}
       </View>
     );
-  }
+  };
 
   // ==========================================================
   // EMPTY STATE
   // ==========================================================
 
-  if (orders.length === 0) {
+  const renderEmpty = () => {
+    if (loading) return null;
+
     return (
-      <View
-        style={[
-          styles.container,
-          {
-            backgroundColor:
-              isDark
-                ? COLORS.darkBackground
-                : COLORS.background,
-          },
-        ]}
-      >
-        <StatusBar
-          barStyle={
-            isDark
-              ? "light-content"
-              : "dark-content"
-          }
-        />
-
-        {/* Header */}
-
+      <View style={styles.emptyContainer}>
         <View
           style={[
-            styles.header,
-            {
-              backgroundColor:
-                isDark
-                  ? COLORS.darkCard
-                  : COLORS.card,
-
-              borderBottomColor:
-                isDark
-                  ? COLORS.darkBorder
-                  : COLORS.border,
-            },
+            styles.emptyIcon,
+            { backgroundColor: theme.soft },
           ]}
         >
-          <TouchableOpacity
-            style={
-              styles.headerBackButton
+          <Ionicons
+            name={
+              error
+                ? "cloud-offline-outline"
+                : "receipt-outline"
             }
-            onPress={() =>
-              navigation?.goBack?.()
-            }
-          >
-            <Ionicons
-              name="arrow-back"
-              size={24}
-              color={
-                isDark
-                  ? COLORS.darkForeground
-                  : COLORS.foreground
-              }
-            />
-          </TouchableOpacity>
-
-          <Text
-            style={[
-              styles.headerTitle,
-              {
-                color: isDark
-                  ? COLORS.darkForeground
-                  : COLORS.foreground,
-              },
-            ]}
-          >
-            My Orders
-          </Text>
-
-          <View
-            style={
-              styles.headerSpacer
-            }
+            size={48}
+            color={theme.orange}
           />
         </View>
 
-        {/* Empty */}
-
-        <View
-          style={
-            styles.emptyContainer
-          }
+        <Text
+          style={[
+            styles.emptyTitle,
+            { color: theme.text },
+          ]}
         >
-          <Text
-            style={styles.emptyEmoji}
-          >
-            📦
+          {error
+            ? "Unable to load orders"
+            : "No Orders Yet"}
+        </Text>
+
+        <Text
+          style={[
+            styles.emptyDescription,
+            { color: theme.secondary },
+          ]}
+        >
+          {error ||
+            "Your order history will appear here once you place an order."}
+        </Text>
+
+        <TouchableOpacity
+          style={styles.retryButton}
+          onPress={() => fetchOrders(1, "refresh")}
+        >
+          <Ionicons
+            name="refresh-outline"
+            size={18}
+            color="#FFFFFF"
+          />
+
+          <Text style={styles.retryText}>
+            {error ? "Try Again" : "Refresh"}
           </Text>
-
-          <Text
-            style={[
-              styles.emptyTitle,
-              {
-                color: isDark
-                  ? COLORS.darkForeground
-                  : COLORS.foreground,
-              },
-            ]}
-          >
-            No orders yet
-          </Text>
-
-          <Text
-            style={[
-              styles.emptySubtitle,
-              {
-                color:
-                  COLORS.mutedForeground,
-              },
-            ]}
-          >
-            Your completed orders
-            will appear here.
-          </Text>
-
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={handleRefresh}
-            style={
-              styles.refreshButton
-            }
-          >
-            <Ionicons
-              name="refresh"
-              size={18}
-              color="#FFFFFF"
-            />
-
-            <Text
-              style={
-                styles.refreshButtonText
-              }
-            >
-              Refresh
-            </Text>
-          </TouchableOpacity>
-        </View>
+        </TouchableOpacity>
       </View>
     );
-  }
+  };
 
   // ==========================================================
   // MAIN UI
   // ==========================================================
 
   return (
-    <View
+    <SafeAreaView
+      edges={["top", "left", "right"]}
       style={[
         styles.container,
-        {
-          backgroundColor:
-            isDark
-              ? COLORS.darkBackground
-              : COLORS.background,
-        },
+        { backgroundColor: theme.background },
       ]}
     >
       <StatusBar
         barStyle={
-          isDark
+          isDarkMode
             ? "light-content"
             : "dark-content"
         }
+        backgroundColor={theme.background}
       />
 
-      {/* ====================================================
-          APP BAR
-      ==================================================== */}
+      {/* Header */}
 
       <View
         style={[
           styles.header,
           {
-            backgroundColor:
-              isDark
-                ? COLORS.darkCard
-                : COLORS.card,
-
-            borderBottomColor:
-              isDark
-                ? COLORS.darkBorder
-                : COLORS.border,
+            backgroundColor: theme.card,
+            borderBottomColor: theme.border,
           },
         ]}
       >
         <TouchableOpacity
-          style={
-            styles.headerBackButton
-          }
-          onPress={() =>
-            navigation?.goBack?.()
-          }
+          style={[
+            styles.backButton,
+            { backgroundColor: theme.soft },
+          ]}
+          onPress={() => router.back()}
         >
           <Ionicons
             name="arrow-back"
             size={24}
-            color={
-              isDark
-                ? COLORS.darkForeground
-                : COLORS.foreground
-            }
+            color={theme.text}
           />
         </TouchableOpacity>
 
         <Text
           style={[
             styles.headerTitle,
-            {
-              color: isDark
-                ? COLORS.darkForeground
-                : COLORS.foreground,
-            },
+            { color: theme.text },
           ]}
         >
-          My Orders
+          Order History
         </Text>
 
         <TouchableOpacity
-          style={
-            styles.headerRefreshButton
-          }
+          style={[
+            styles.backButton,
+            { backgroundColor: theme.soft },
+          ]}
           onPress={handleRefresh}
-          activeOpacity={0.7}
         >
           <Ionicons
             name="refresh-outline"
             size={23}
-            color={COLORS.orange}
+            color={theme.orange}
           />
         </TouchableOpacity>
       </View>
 
-      {/* ====================================================
-          ORDER LIST
-      ==================================================== */}
+      {/* Loading */}
 
-      <FlatList
-        data={orders}
-        renderItem={renderOrder}
-        keyExtractor={
-          keyExtractor
-        }
-        showsVerticalScrollIndicator={
-          false
-        }
-        contentContainerStyle={
-          styles.listContent
-        }
-        refreshControl={
-          <RefreshControl
-            refreshing={
-              isRefreshing
-            }
-            onRefresh={
-              handleRefresh
-            }
-            colors={[
-              COLORS.orange,
-            ]}
-            tintColor={
-              COLORS.orange
-            }
+      {loading ? (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator
+            size="large"
+            color={theme.orange}
           />
-        }
-      />
-    </View>
+
+          <Text
+            style={[
+              styles.loadingText,
+              { color: theme.secondary },
+            ]}
+          >
+            Loading your orders...
+          </Text>
+        </View>
+      ) : (
+        <FlatList
+          data={orders}
+          renderItem={renderOrder}
+          keyExtractor={(item, index) =>
+            String(
+              item?.order_id ??
+                item?.id ??
+                index
+            )
+          }
+          contentContainerStyle={[
+            styles.listContent,
+            orders.length === 0 &&
+              styles.emptyListContent,
+          ]}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              tintColor={theme.orange}
+              colors={[theme.orange]}
+            />
+          }
+          ListEmptyComponent={renderEmpty}
+          ListFooterComponent={
+            loadingMore ? (
+              <ActivityIndicator
+                size="small"
+                color={theme.orange}
+                style={styles.footerLoader}
+              />
+            ) : hasMore ? (
+              <TouchableOpacity
+                style={styles.loadMoreButton}
+                onPress={handleLoadMore}
+              >
+                <Text
+                  style={[
+                    styles.loadMoreText,
+                    { color: theme.orange },
+                  ]}
+                >
+                  Load More Orders
+                </Text>
+              </TouchableOpacity>
+            ) : null
+          }
+        />
+      )}
+
+      {/* Toast - No default Alert */}
+
+      {toast && (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.toast,
+            {
+              backgroundColor:
+                toast.type === "success"
+                  ? "#16A34A"
+                  : "#DC2626",
+            },
+          ]}
+        >
+          <Ionicons
+            name={
+              toast.type === "success"
+                ? "checkmark-circle"
+                : "alert-circle"
+            }
+            size={23}
+            color="#FFFFFF"
+          />
+
+          <Text style={styles.toastText}>
+            {toast.message}
+          </Text>
+        </View>
+      )}
+    </SafeAreaView>
   );
-};
+}
 
 // ============================================================
 // STYLES
@@ -1278,326 +1048,281 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 
-  // ==========================================================
-  // HEADER
-  // ==========================================================
-
   header: {
-    minHeight: 64,
-
-    paddingHorizontal: 16,
-
     flexDirection: "row",
-
     alignItems: "center",
-
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     borderBottomWidth: 1,
   },
 
-  headerBackButton: {
+  backButton: {
     width: 42,
-
     height: 42,
-
-    borderRadius: 21,
-
+    borderRadius: 14,
     alignItems: "center",
-
     justifyContent: "center",
   },
 
   headerTitle: {
-    flex: 1,
-
-    fontSize: 20,
-
+    fontSize: 21,
     fontWeight: "700",
-
-    marginLeft: 6,
   },
-
-  headerRefreshButton: {
-    width: 42,
-
-    height: 42,
-
-    borderRadius: 21,
-
-    alignItems: "center",
-
-    justifyContent: "center",
-  },
-
-  headerSpacer: {
-    width: 42,
-  },
-
-  // ==========================================================
-  // LIST
-  // ==========================================================
 
   listContent: {
     padding: 16,
-
-    paddingBottom: 30,
+    paddingBottom: 32,
   },
 
-  // ==========================================================
-  // ORDER CARD
-  // ==========================================================
+  emptyListContent: {
+    flexGrow: 1,
+    justifyContent: "center",
+  },
 
   orderCard: {
-    padding: 14,
-
-    marginBottom: 12,
-
     borderRadius: 20,
-
     borderWidth: 1,
+    padding: 16,
+    marginBottom: 16,
 
-    // iOS
+    elevation: 2,
+
     shadowColor: "#000000",
-
     shadowOffset: {
       width: 0,
-      height: 4,
+      height: 2,
     },
-
-    shadowOpacity: 0.05,
-
-    shadowRadius: 12,
-
-    // Android
-    elevation: 2,
+    shadowOpacity: 0.08,
+    shadowRadius: 5,
   },
 
-  // ==========================================================
-  // TOP ROW
-  // ==========================================================
-
-  topRow: {
+  kitchenRow: {
     flexDirection: "row",
-
     alignItems: "center",
+    gap: 12,
   },
 
-  chefImage: {
-    width: 48,
-
-    height: 48,
-
-    borderRadius: 24,
-  },
-
-  chefImagePlaceholder: {
-    backgroundColor: "#E5E5E5",
-
+  kitchenImageContainer: {
+    width: 64,
+    height: 64,
+    borderRadius: 15,
+    overflow: "hidden",
     alignItems: "center",
-
     justifyContent: "center",
   },
 
-  chefInfo: {
+  kitchenImage: {
+    width: "100%",
+    height: "100%",
+  },
+
+  kitchenInfo: {
     flex: 1,
-
-    marginLeft: 12,
-
-    marginRight: 8,
   },
 
-  chefName: {
-    fontSize: 14,
-
-    fontWeight: "600",
-
-    marginBottom: 4,
+  kitchenName: {
+    fontSize: 19,
+    fontWeight: "700",
   },
 
-  orderId: {
-    fontSize: 12,
+  dateRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    marginTop: 6,
   },
 
-  // ==========================================================
-  // STATUS
-  // ==========================================================
+  dateText: {
+    fontSize: 13,
+  },
+
+  statusContainer: {
+    alignItems: "flex-start",
+    marginTop: 14,
+  },
 
   statusBadge: {
-    paddingHorizontal: 10,
-
-    paddingVertical: 5,
-
-    borderRadius: 20,
-
-    alignSelf: "flex-start",
-  },
-
-  statusBadgeText: {
-    fontSize: 11,
-
-    fontWeight: "600",
-  },
-
-  // ==========================================================
-  // ITEMS
-  // ==========================================================
-
-  itemsContainer: {
     flexDirection: "row",
-
-    flexWrap: "wrap",
-
-    marginTop: 12,
-
+    alignItems: "center",
     gap: 6,
-  },
-
-  itemChip: {
-    paddingHorizontal: 10,
-
-    paddingVertical: 5,
-
+    paddingHorizontal: 11,
+    paddingVertical: 7,
     borderRadius: 20,
-
-    maxWidth: "100%",
   },
 
-  itemChipText: {
+  statusText: {
     fontSize: 12,
-
-    lineHeight: 17,
-  },
-
-  // ==========================================================
-  // BOTTOM ROW
-  // ==========================================================
-
-  bottomRow: {
-    marginTop: 12,
-
-    flexDirection: "row",
-
-    alignItems: "center",
-
-    justifyContent: "space-between",
-  },
-
-  totalAmount: {
-    fontSize: 16,
-
     fontWeight: "700",
-
-    color: COLORS.orange,
   },
 
-  trackButton: {
-    minHeight: 34,
-
-    paddingHorizontal: 12,
-
-    borderRadius: 10,
-
-    borderWidth: 1,
-
-    borderColor: COLORS.orange,
-
-    flexDirection: "row",
-
-    alignItems: "center",
-
-    justifyContent: "center",
+  divider: {
+    height: 1,
+    marginVertical: 15,
   },
 
-  trackButtonText: {
-    fontSize: 12,
-
-    fontWeight: "600",
-
-    color: COLORS.orange,
-
-    marginRight: 3,
-  },
-
-  // ==========================================================
-  // LOADING
-  // ==========================================================
-
-  loadingContainer: {
-    flex: 1,
-
-    alignItems: "center",
-
-    justifyContent: "center",
-  },
-
-  loadingText: {
-    marginTop: 14,
-
+  sectionLabel: {
     fontSize: 15,
-
-    fontWeight: "500",
-  },
-
-  // ==========================================================
-  // EMPTY
-  // ==========================================================
-
-  emptyContainer: {
-    flex: 1,
-
-    alignItems: "center",
-
-    justifyContent: "center",
-
-    paddingHorizontal: 30,
-  },
-
-  emptyEmoji: {
-    fontSize: 56,
-
-    marginBottom: 16,
-  },
-
-  emptyTitle: {
-    fontSize: 18,
-
     fontWeight: "700",
-
     marginBottom: 8,
   },
 
-  emptySubtitle: {
-    fontSize: 14,
-
-    textAlign: "center",
-
-    marginBottom: 20,
-  },
-
-  refreshButton: {
-    height: 44,
-
-    paddingHorizontal: 22,
-
-    borderRadius: 22,
-
-    backgroundColor: COLORS.orange,
-
+  foodRow: {
     flexDirection: "row",
-
     alignItems: "center",
-
-    justifyContent: "center",
+    gap: 10,
+    marginVertical: 5,
   },
 
-  refreshButtonText: {
-    color: "#FFFFFF",
+  quantityBox: {
+    minWidth: 32,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+    borderRadius: 7,
+    alignItems: "center",
+  },
 
+  quantityText: {
+    fontSize: 13,
+    fontWeight: "700",
+  },
+
+  foodName: {
+    flex: 1,
     fontSize: 14,
+    fontWeight: "500",
+  },
 
+  noItemsText: {
+    fontSize: 13,
+  },
+
+  totalRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+
+  totalLabel: {
+    fontSize: 14,
+    fontWeight: "500",
+  },
+
+  totalAmount: {
+    fontSize: 20,
+    fontWeight: "800",
+  },
+
+  trackButton: {
+    marginTop: 16,
+    borderRadius: 13,
+    overflow: "hidden",
+  },
+
+  trackGradient: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 9,
+    paddingHorizontal: 15,
+  },
+
+  trackText: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "700",
+  },
+
+  loadingContainer: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+  },
+
+  loadingText: {
+    fontSize: 15,
+  },
+
+  emptyContainer: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 25,
+    paddingVertical: 40,
+  },
+
+  emptyIcon: {
+    width: 95,
+    height: 95,
+    borderRadius: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 18,
+  },
+
+  emptyTitle: {
+    fontSize: 22,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+
+  emptyDescription: {
+    fontSize: 15,
+    lineHeight: 22,
+    textAlign: "center",
+    marginTop: 8,
+  },
+
+  retryButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#F97316",
+    borderRadius: 12,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
+    marginTop: 20,
+  },
+
+  retryText: {
+    color: "#FFFFFF",
+    fontWeight: "700",
+    fontSize: 14,
+  },
+
+  footerLoader: {
+    marginVertical: 16,
+  },
+
+  loadMoreButton: {
+    alignItems: "center",
+    padding: 15,
+  },
+
+  loadMoreText: {
+    fontSize: 15,
+    fontWeight: "700",
+  },
+
+  toast: {
+    position: "absolute",
+    bottom: 30,
+    left: 16,
+    right: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 15,
+    borderRadius: 14,
+    elevation: 10,
+  },
+
+  toastText: {
+    flex: 1,
+    color: "#FFFFFF",
+    fontSize: 14,
     fontWeight: "600",
-
-    marginLeft: 7,
   },
 });
-
-export default OrderHistoryScreen;

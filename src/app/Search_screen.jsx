@@ -11,12 +11,15 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  View
+  View,
+  useWindowDimensions,
 } from "react-native";
 
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router } from "expo-router";
+import { SafeAreaView } from "react-native-safe-area-context";
+
 import { useApp } from "./_layout";
 
 const BASE_URL = "https://api.homecookt.com";
@@ -27,6 +30,36 @@ const BASE_URL = "https://api.homecookt.com";
 
 const SearchScreen = () => {
   const { isDarkMode, colors } = useApp();
+
+  // ============================================================
+  // RESPONSIVE SCREEN SIZE
+  // ============================================================
+
+  const { width: screenWidth } = useWindowDimensions();
+
+  /*
+   * Base design width = 375
+   *
+   * The scale is intentionally limited so that:
+   * - Small iPhones do not become cramped
+   * - Large iPhones/iPads do not become excessively large
+   */
+  const scale = Math.min(
+    Math.max(screenWidth / 375, 0.88),
+    1.15
+  );
+
+  const rs = (value) =>
+    Math.round(value * scale);
+
+  const horizontalPadding =
+    screenWidth < 360
+      ? 12
+      : screenWidth < 390
+      ? 14
+      : screenWidth < 600
+      ? 16
+      : 24;
 
   // ============================================================
   // STATE
@@ -86,7 +119,11 @@ const SearchScreen = () => {
 
       return "";
     } catch (error) {
-      console.log("GET TOKEN ERROR =>", error);
+      console.log(
+        "GET TOKEN ERROR =>",
+        error
+      );
+
       return "";
     }
   };
@@ -100,7 +137,6 @@ const SearchScreen = () => {
       return null;
     }
 
-    // Handle arrays such as image_urls
     if (Array.isArray(image)) {
       if (image.length === 0) {
         return null;
@@ -109,7 +145,8 @@ const SearchScreen = () => {
       image = image[0];
     }
 
-    const imageString = String(image).trim();
+    const imageString =
+      String(image).trim();
 
     if (!imageString) {
       return null;
@@ -148,11 +185,13 @@ const SearchScreen = () => {
       return data;
     }
 
-    if (!data || typeof data !== "object") {
+    if (
+      !data ||
+      typeof data !== "object"
+    ) {
       return [];
     }
 
-    // Most likely API format
     if (Array.isArray(data.results)) {
       return data.results;
     }
@@ -177,7 +216,11 @@ const SearchScreen = () => {
       return data.fooditems;
     }
 
-    if (Array.isArray(data.search_results)) {
+    if (
+      Array.isArray(
+        data.search_results
+      )
+    ) {
       return data.search_results;
     }
 
@@ -193,11 +236,16 @@ const SearchScreen = () => {
       return data;
     }
 
-    if (!data || typeof data !== "object") {
+    if (
+      !data ||
+      typeof data !== "object"
+    ) {
       return [];
     }
 
-    if (Array.isArray(data.suggestions)) {
+    if (
+      Array.isArray(data.suggestions)
+    ) {
       return data.suggestions;
     }
 
@@ -237,11 +285,14 @@ const SearchScreen = () => {
         setIsLoading(true);
       }
 
-      const token = await getToken();
+      const token =
+        await getToken();
 
       const url =
         `${BASE_URL}/api/v1/search?query=` +
-        encodeURIComponent(trimmedQuery);
+        encodeURIComponent(
+          trimmedQuery
+        );
 
       console.log(
         "===================================="
@@ -275,23 +326,25 @@ const SearchScreen = () => {
         "===================================="
       );
 
-      const response = await fetch(url, {
-        method: "GET",
+      const response =
+        await fetch(url, {
+          method: "GET",
 
-        headers: {
-          Accept: "application/json",
+          headers: {
+            Accept:
+              "application/json",
 
-          "Content-Type":
-            "application/json",
+            "Content-Type":
+              "application/json",
 
-          ...(token
-            ? {
-                Authorization:
-                  `Bearer ${token}`,
-              }
-            : {}),
-        },
-      });
+            ...(token
+              ? {
+                  Authorization:
+                    `Bearer ${token}`,
+                }
+              : {}),
+          },
+        });
 
       const responseText =
         await response.text();
@@ -321,7 +374,7 @@ const SearchScreen = () => {
         data
       );
 
-      // Ignore an old API response.
+      // Ignore old API response.
       if (
         requestId !==
         searchRequestIdRef.current
@@ -342,6 +395,7 @@ const SearchScreen = () => {
         );
 
         setSearchResults([]);
+
         return;
       }
 
@@ -360,7 +414,7 @@ const SearchScreen = () => {
 
       setSearchResults(results);
 
-      // Actual search results should replace suggestions.
+      // Actual search results replace suggestions.
       setSuggestions([]);
       setShowSuggestions(false);
     } catch (error) {
@@ -408,11 +462,14 @@ const SearchScreen = () => {
     try {
       setIsSuggestionsLoading(true);
 
-      const token = await getToken();
+      const token =
+        await getToken();
 
       const url =
         `${BASE_URL}/api/v1/search-suggestions?q=` +
-        encodeURIComponent(trimmedQuery);
+        encodeURIComponent(
+          trimmedQuery
+        );
 
       console.log(
         "===================================="
@@ -436,23 +493,25 @@ const SearchScreen = () => {
         "===================================="
       );
 
-      const response = await fetch(url, {
-        method: "GET",
+      const response =
+        await fetch(url, {
+          method: "GET",
 
-        headers: {
-          Accept: "application/json",
+          headers: {
+            Accept:
+              "application/json",
 
-          "Content-Type":
-            "application/json",
+            "Content-Type":
+              "application/json",
 
-          ...(token
-            ? {
-                Authorization:
-                  `Bearer ${token}`,
-              }
-            : {}),
-        },
-      });
+            ...(token
+              ? {
+                  Authorization:
+                    `Bearer ${token}`,
+                }
+              : {}),
+          },
+        });
 
       const responseText =
         await response.text();
@@ -530,19 +589,22 @@ const SearchScreen = () => {
   // HANDLE SEARCH TEXT
   // ============================================================
 
-  const handleSearchChange = (text) => {
+  const handleSearchChange = (
+    text
+  ) => {
     setQuery(text);
 
     setShowSuggestions(true);
 
-    // Clear existing timers.
     if (searchTimeoutRef.current) {
       clearTimeout(
         searchTimeoutRef.current
       );
     }
 
-    if (suggestionTimeoutRef.current) {
+    if (
+      suggestionTimeoutRef.current
+    ) {
       clearTimeout(
         suggestionTimeoutRef.current
       );
@@ -551,15 +613,13 @@ const SearchScreen = () => {
     const trimmedText =
       String(text || "").trim();
 
-    // ==========================================================
     // EMPTY
-    // ==========================================================
-
     if (!trimmedText) {
-      // Invalidate old requests.
-      searchRequestIdRef.current += 1;
+      searchRequestIdRef.current +=
+        1;
 
-      suggestionRequestIdRef.current += 1;
+      suggestionRequestIdRef.current +=
+        1;
 
       setSuggestions([]);
       setSearchResults([]);
@@ -570,22 +630,21 @@ const SearchScreen = () => {
       return;
     }
 
-    // ==========================================================
     // SUGGESTIONS
-    // ==========================================================
-
     suggestionTimeoutRef.current =
       setTimeout(() => {
-        getSuggestions(trimmedText);
+        getSuggestions(
+          trimmedText
+        );
       }, 250);
 
-    // ==========================================================
     // SEARCH
-    // ==========================================================
-
     searchTimeoutRef.current =
       setTimeout(() => {
-        searchFood(trimmedText, true);
+        searchFood(
+          trimmedText,
+          true
+        );
       }, 450);
   };
 
@@ -607,7 +666,9 @@ const SearchScreen = () => {
       );
     }
 
-    if (suggestionTimeoutRef.current) {
+    if (
+      suggestionTimeoutRef.current
+    ) {
       clearTimeout(
         suggestionTimeoutRef.current
       );
@@ -618,7 +679,10 @@ const SearchScreen = () => {
 
     Keyboard.dismiss();
 
-    searchFood(trimmedQuery, true);
+    searchFood(
+      trimmedQuery,
+      true
+    );
   };
 
   // ============================================================
@@ -629,7 +693,9 @@ const SearchScreen = () => {
     suggestion
   ) => {
     const selected =
-      String(suggestion || "").trim();
+      String(
+        suggestion || ""
+      ).trim();
 
     if (!selected) {
       return;
@@ -646,21 +712,24 @@ const SearchScreen = () => {
       );
     }
 
-    if (suggestionTimeoutRef.current) {
+    if (
+      suggestionTimeoutRef.current
+    ) {
       clearTimeout(
         suggestionTimeoutRef.current
       );
     }
 
     setQuery(selected);
-
     setSuggestions([]);
-
     setShowSuggestions(false);
 
     Keyboard.dismiss();
 
-    searchFood(selected, true);
+    searchFood(
+      selected,
+      true
+    );
   };
 
   // ============================================================
@@ -674,16 +743,20 @@ const SearchScreen = () => {
       );
     }
 
-    if (suggestionTimeoutRef.current) {
+    if (
+      suggestionTimeoutRef.current
+    ) {
       clearTimeout(
         suggestionTimeoutRef.current
       );
     }
 
     // Invalidate old API calls.
-    searchRequestIdRef.current += 1;
+    searchRequestIdRef.current +=
+      1;
 
-    suggestionRequestIdRef.current += 1;
+    suggestionRequestIdRef.current +=
+      1;
 
     setQuery("");
     setSuggestions([]);
@@ -746,22 +819,14 @@ const SearchScreen = () => {
     );
 
     try {
-      // IMPORTANT:
-      // This app uses Expo Router.
-      // Do NOT use navigation.navigate().
-      //
-      // Your screen file is:
-      // src/app/Dish_detail_screen.jsx
-      //
-      // Expo Router route:
-      // /Dish_detail_screen
-
       router.push({
         pathname:
           "/Dish_detail_screen",
 
         params: {
-          dish: JSON.stringify(item),
+          dish: JSON.stringify(
+            item
+          ),
         },
       });
     } catch (error) {
@@ -784,15 +849,19 @@ const SearchScreen = () => {
         );
       }
 
-      if (suggestionTimeoutRef.current) {
+      if (
+        suggestionTimeoutRef.current
+      ) {
         clearTimeout(
           suggestionTimeoutRef.current
         );
       }
 
-      searchRequestIdRef.current += 1;
+      searchRequestIdRef.current +=
+        1;
 
-      suggestionRequestIdRef.current += 1;
+      suggestionRequestIdRef.current +=
+        1;
     };
   }, []);
 
@@ -815,6 +884,9 @@ const SearchScreen = () => {
 
             borderBottomColor:
               colors.border,
+
+            paddingHorizontal:
+              horizontalPadding,
           },
         ]}
         onPress={() =>
@@ -825,14 +897,20 @@ const SearchScreen = () => {
           style={[
             styles.suggestionIcon,
             {
+              width: rs(36),
+              height: rs(36),
+              borderRadius: rs(10),
+
               backgroundColor:
                 colors.iconBackground,
+
+              marginRight: rs(12),
             },
           ]}
         >
           <Ionicons
             name="search-outline"
-            size={18}
+            size={rs(18)}
             color={colors.orange}
           />
         </View>
@@ -842,18 +920,22 @@ const SearchScreen = () => {
             styles.suggestionText,
             {
               color: colors.text,
+              fontSize: rs(14),
             },
           ]}
           numberOfLines={1}
+          ellipsizeMode="tail"
         >
           {String(item)}
         </Text>
 
         <Ionicons
           name="arrow-up-outline"
-          size={18}
+          size={rs(18)}
           color={colors.muted}
           style={{
+            flexShrink: 0,
+
             transform: [
               {
                 rotate: "45deg",
@@ -914,18 +996,29 @@ const SearchScreen = () => {
 
             borderColor:
               colors.border,
+
+            padding: rs(10),
+
+            borderRadius: rs(16),
+
+            marginBottom: rs(12),
           },
         ]}
         onPress={() =>
           openDish(item)
         }
       >
-        {/* ================================================= */}
         {/* IMAGE */}
-        {/* ================================================= */}
 
         <View
-          style={styles.imageContainer}
+          style={[
+            styles.imageContainer,
+            {
+              width: rs(64),
+              height: rs(64),
+              borderRadius: rs(11),
+            },
+          ]}
         >
           {imageUrl ? (
             <Image
@@ -955,28 +1048,35 @@ const SearchScreen = () => {
             >
               <Ionicons
                 name="fast-food-outline"
-                size={30}
+                size={rs(30)}
                 color={colors.orange}
               />
             </View>
           )}
         </View>
 
-        {/* ================================================= */}
         {/* INFO */}
-        {/* ================================================= */}
 
         <View
-          style={styles.foodInfo}
+          style={[
+            styles.foodInfo,
+            {
+              paddingHorizontal:
+                rs(12),
+            },
+          ]}
         >
           <Text
             style={[
               styles.foodName,
               {
                 color: colors.text,
+                fontSize: rs(15),
+                lineHeight: rs(20),
               },
             ]}
             numberOfLines={2}
+            ellipsizeMode="tail"
           >
             {String(name)}
           </Text>
@@ -987,8 +1087,12 @@ const SearchScreen = () => {
               {
                 color:
                   colors.orange,
+
+                marginTop: rs(7),
+                fontSize: rs(14),
               },
             ]}
+            numberOfLines={1}
           >
             ₹{String(price)}
           </Text>
@@ -1000,23 +1104,29 @@ const SearchScreen = () => {
                 {
                   color:
                     colors.muted,
+
+                  marginTop: rs(3),
+                  fontSize: rs(11),
                 },
               ]}
               numberOfLines={1}
+              ellipsizeMode="tail"
             >
               {String(category)}
             </Text>
           ) : null}
         </View>
 
-        {/* ================================================= */}
         {/* ARROW */}
-        {/* ================================================= */}
 
         <View
           style={[
             styles.arrowContainer,
             {
+              width: rs(34),
+              height: rs(34),
+              borderRadius: rs(10),
+
               backgroundColor:
                 colors.iconBackground,
             },
@@ -1024,7 +1134,7 @@ const SearchScreen = () => {
         >
           <Ionicons
             name="chevron-forward"
-            size={18}
+            size={rs(18)}
             color={
               colors.secondaryText
             }
@@ -1044,12 +1154,21 @@ const SearchScreen = () => {
 
     return (
       <View
-        style={
-          styles.emptyContainer
-        }
+        style={[
+          styles.emptyContainer,
+          {
+            paddingHorizontal:
+              horizontalPadding * 2,
+          },
+        ]}
       >
         <Text
-          style={styles.emptyEmoji}
+          style={[
+            styles.emptyEmoji,
+            {
+              fontSize: rs(56),
+            },
+          ]}
         >
           🔍
         </Text>
@@ -1059,6 +1178,8 @@ const SearchScreen = () => {
             styles.emptyTitle,
             {
               color: colors.text,
+              fontSize: rs(16),
+              marginTop: rs(16),
             },
           ]}
         >
@@ -1074,6 +1195,10 @@ const SearchScreen = () => {
               {
                 color:
                   colors.muted,
+
+                marginTop: rs(8),
+                fontSize: rs(13),
+                lineHeight: rs(20),
               },
             ]}
           >
@@ -1090,313 +1215,388 @@ const SearchScreen = () => {
   // ============================================================
 
   return (
-    <View
+    <SafeAreaView
       style={[
-        styles.container,
+        styles.safeArea,
         {
           backgroundColor:
             colors.background,
         },
       ]}
+      edges={[
+        "top",
+        "left",
+        "right",
+      ]}
     >
-      <StatusBar
-        barStyle={
-          isDarkMode
-            ? "light-content"
-            : "dark-content"
-        }
-        backgroundColor={
-          colors.background
-        }
-      />
-
-      {/* ====================================================== */}
-      {/* HEADER */}
-      {/* ====================================================== */}
-
       <View
-        style={styles.header}
+        style={[
+          styles.container,
+          {
+            backgroundColor:
+              colors.background,
+          },
+        ]}
       >
-        {/* BACK BUTTON */}
-
-        <TouchableOpacity
-          activeOpacity={0.7}
-          onPress={() => {
-            Keyboard.dismiss();
-
-            // Expo Router navigation
-            router.back();
-          }}
-          style={[
-            styles.backButton,
-            {
-              backgroundColor:
-                colors.iconBackground,
-            },
-          ]}
-        >
-          <Ionicons
-            name="arrow-back"
-            size={20}
-            color={colors.text}
-          />
-        </TouchableOpacity>
-
-        {/* ================================================== */}
-        {/* SEARCH INPUT */}
-        {/* ================================================== */}
-
-        <View
-          style={[
-            styles.searchContainer,
-            {
-              backgroundColor:
-                colors.input,
-
-              borderColor:
-                colors.border,
-            },
-          ]}
-        >
-          <Ionicons
-            name="search"
-            size={21}
-            color={colors.orange}
-            style={
-              styles.searchIcon
-            }
-          />
-
-          <TextInput
-            ref={
-              searchInputRef
-            }
-            style={[
-              styles.searchInput,
-              {
-                color:
-                  colors.text,
-              },
-            ]}
-            value={query}
-            onChangeText={
-              handleSearchChange
-            }
-            placeholder="Search dishes, chefs, cuisines..."
-            placeholderTextColor={
-              colors.muted
-            }
-            autoFocus={true}
-            returnKeyType="search"
-            onSubmitEditing={
-              handleSubmitSearch
-            }
-            autoCorrect={false}
-            autoCapitalize="none"
-          />
-
-          {/* CLEAR */}
-
-          {query.length > 0 ? (
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={
-                clearSearch
-              }
-              style={
-                styles.clearButton
-              }
-            >
-              <Ionicons
-                name="close"
-                size={18}
-                color={
-                  colors.secondaryText
-                }
-              />
-            </TouchableOpacity>
-          ) : null}
-        </View>
-      </View>
-
-      {/* ====================================================== */}
-      {/* CONTENT */}
-      {/* ====================================================== */}
-
-      {isLoading ? (
-        <View
-          style={
-            styles.loadingContainer
+        <StatusBar
+          barStyle={
+            isDarkMode
+              ? "light-content"
+              : "dark-content"
           }
-        >
-          <ActivityIndicator
-            size="large"
-            color={
-              colors.orange
-            }
-          />
+          backgroundColor={
+            colors.background
+          }
+        />
 
-          <Text
+        {/* ====================================================== */}
+        {/* HEADER */}
+        {/* ====================================================== */}
+
+        <View
+          style={[
+            styles.header,
+            {
+              paddingHorizontal:
+                horizontalPadding,
+
+              paddingTop: rs(8),
+              paddingBottom: rs(10),
+
+              gap: rs(10),
+            },
+          ]}
+        >
+          {/* BACK BUTTON */}
+
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={() => {
+              Keyboard.dismiss();
+              router.back();
+            }}
             style={[
-              styles.loadingText,
+              styles.backButton,
               {
-                color:
-                  colors.secondaryText,
+                width: rs(42),
+                height: rs(42),
+                borderRadius: rs(14),
+
+                backgroundColor:
+                  colors.iconBackground,
               },
             ]}
           >
-            Searching...
-          </Text>
-        </View>
-      ) : query.trim().length === 0 ? (
-        renderEmptyState()
-      ) : showSuggestions &&
-        suggestions.length > 0 ? (
-        /* ==================================================== */
-        /* SUGGESTIONS */
-        /* ==================================================== */
+            <Ionicons
+              name="arrow-back"
+              size={rs(20)}
+              color={colors.text}
+            />
+          </TouchableOpacity>
 
-        <FlatList
-          data={suggestions}
-          keyExtractor={(
-            item,
-            index
-          ) =>
-            `${String(item)}-${index}`
-          }
-          renderItem={
-            renderSuggestion
-          }
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={
-            false
-          }
-          contentContainerStyle={{
-            paddingBottom: 30,
-          }}
-          ListHeaderComponent={
-            <View
-              style={
-                styles.suggestionHeader
+          {/* SEARCH INPUT */}
+
+          <View
+            style={[
+              styles.searchContainer,
+              {
+                backgroundColor:
+                  colors.input,
+
+                borderColor:
+                  colors.border,
+
+                height: rs(48),
+
+                borderRadius: rs(15),
+
+                paddingLeft: rs(12),
+                paddingRight: rs(4),
+              },
+            ]}
+          >
+            <Ionicons
+              name="search"
+              size={rs(21)}
+              color={colors.orange}
+              style={{
+                marginRight: rs(8),
+                flexShrink: 0,
+              }}
+            />
+
+            <TextInput
+              ref={
+                searchInputRef
               }
-            >
-              <Text
+              style={[
+                styles.searchInput,
+                {
+                  color:
+                    colors.text,
+
+                  fontSize: rs(14),
+
+                  height: rs(48),
+                },
+              ]}
+              value={query}
+              onChangeText={
+                handleSearchChange
+              }
+              placeholder="Search dishes, chefs, cuisines..."
+              placeholderTextColor={
+                colors.muted
+              }
+              autoFocus={true}
+              returnKeyType="search"
+              onSubmitEditing={
+                handleSubmitSearch
+              }
+              autoCorrect={false}
+              autoCapitalize="none"
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            />
+
+            {/* CLEAR */}
+
+            {query.length > 0 ? (
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={
+                  clearSearch
+                }
                 style={[
-                  styles.suggestionHeaderText,
+                  styles.clearButton,
                   {
-                    color:
-                      colors.secondaryText,
+                    width: rs(38),
+                    height: rs(40),
                   },
                 ]}
               >
-                Suggestions
-              </Text>
-
-              {isSuggestionsLoading ? (
-                <ActivityIndicator
-                  size="small"
+                <Ionicons
+                  name="close"
+                  size={rs(18)}
                   color={
-                    colors.orange
+                    colors.secondaryText
                   }
                 />
-              ) : null}
-            </View>
-          }
-        />
-      ) : searchResults.length === 0 ? (
-        /* ==================================================== */
-        /* NO RESULTS */
-        /* ==================================================== */
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        </View>
 
-        renderEmptyState()
-      ) : (
-        /* ==================================================== */
-        /* SEARCH RESULTS */
-        /* ==================================================== */
+        {/* ====================================================== */}
+        {/* CONTENT */}
+        {/* ====================================================== */}
 
-        <FlatList
-          data={
-            searchResults
-          }
-          keyExtractor={(
-            item,
-            index
-          ) =>
-            String(
-              item?.id ??
-                item?.food_id ??
-                item?._id ??
-                index
-            )
-          }
-          renderItem={
-            renderFood
-          }
-          showsVerticalScrollIndicator={
-            false
-          }
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={
-            styles.resultsContainer
-          }
-          refreshControl={
-            <RefreshControl
-              refreshing={
-                refreshing
-              }
-              onRefresh={
-                onRefresh
-              }
-              tintColor={
+        {isLoading ? (
+          <View
+            style={
+              styles.loadingContainer
+            }
+          >
+            <ActivityIndicator
+              size="large"
+              color={
                 colors.orange
               }
-              colors={[
-                colors.orange,
-              ]}
             />
-          }
-          ListHeaderComponent={
-            <View
-              style={
-                styles.resultsHeader
-              }
-            >
-              <Text
-                style={[
-                  styles.resultsTitle,
-                  {
-                    color:
-                      colors.text,
-                  },
-                ]}
-              >
-                Search Results
-              </Text>
 
-              <Text
+            <Text
+              style={[
+                styles.loadingText,
+                {
+                  color:
+                    colors.secondaryText,
+
+                  marginTop: rs(12),
+                  fontSize: rs(14),
+                },
+              ]}
+            >
+              Searching...
+            </Text>
+          </View>
+        ) : query.trim().length ===
+          0 ? (
+          renderEmptyState()
+        ) : showSuggestions &&
+          suggestions.length > 0 ? (
+          /* ==================================================== */
+          /* SUGGESTIONS */
+          /* ==================================================== */
+
+          <FlatList
+            data={suggestions}
+            keyExtractor={(
+              item,
+              index
+            ) =>
+              `${String(
+                item
+              )}-${index}`
+            }
+            renderItem={
+              renderSuggestion
+            }
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={
+              false
+            }
+            contentContainerStyle={{
+              paddingBottom: rs(30),
+            }}
+            ListHeaderComponent={
+              <View
                 style={[
-                  styles.resultsCount,
+                  styles.suggestionHeader,
                   {
-                    color:
-                      colors.secondaryText,
+                    height: rs(48),
+
+                    paddingHorizontal:
+                      horizontalPadding,
                   },
                 ]}
               >
-                {
-                  searchResults.length
-                }{" "}
-                {
-                  searchResults.length ===
-                  1
-                    ? "result"
-                    : "results"
+                <Text
+                  style={[
+                    styles.suggestionHeaderText,
+                    {
+                      color:
+                        colors.secondaryText,
+
+                      fontSize: rs(13),
+                    },
+                  ]}
+                >
+                  Suggestions
+                </Text>
+
+                {isSuggestionsLoading ? (
+                  <ActivityIndicator
+                    size="small"
+                    color={
+                      colors.orange
+                    }
+                  />
+                ) : null}
+              </View>
+            }
+          />
+        ) : searchResults.length ===
+          0 ? (
+          /* ==================================================== */
+          /* NO RESULTS */
+          /* ==================================================== */
+
+          renderEmptyState()
+        ) : (
+          /* ==================================================== */
+          /* SEARCH RESULTS */
+          /* ==================================================== */
+
+          <FlatList
+            data={
+              searchResults
+            }
+            keyExtractor={(
+              item,
+              index
+            ) =>
+              String(
+                item?.id ??
+                  item?.food_id ??
+                  item?._id ??
+                  index
+              )
+            }
+            renderItem={
+              renderFood
+            }
+            showsVerticalScrollIndicator={
+              false
+            }
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[
+              styles.resultsContainer,
+              {
+                paddingHorizontal:
+                  horizontalPadding,
+
+                paddingBottom: rs(30),
+              },
+            ]}
+            refreshControl={
+              <RefreshControl
+                refreshing={
+                  refreshing
                 }
-              </Text>
-            </View>
-          }
-        />
-      )}
-    </View>
+                onRefresh={
+                  onRefresh
+                }
+                tintColor={
+                  colors.orange
+                }
+                colors={[
+                  colors.orange,
+                ]}
+              />
+            }
+            ListHeaderComponent={
+              <View
+                style={[
+                  styles.resultsHeader,
+                  {
+                    marginBottom:
+                      rs(14),
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.resultsTitle,
+                    {
+                      color:
+                        colors.text,
+
+                      fontSize: rs(17),
+                    },
+                  ]}
+                  numberOfLines={1}
+                >
+                  Search Results
+                </Text>
+
+                <Text
+                  style={[
+                    styles.resultsCount,
+                    {
+                      color:
+                        colors.secondaryText,
+
+                      fontSize: rs(12),
+                    },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {
+                    searchResults.length
+                  }{" "}
+                  {
+                    searchResults.length ===
+                    1
+                      ? "result"
+                      : "results"
+                  }
+                </Text>
+              </View>
+            }
+          />
+        )}
+      </View>
+    </SafeAreaView>
   );
 };
 
@@ -1405,8 +1605,14 @@ const SearchScreen = () => {
 // ============================================================
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+  },
+
   container: {
     flex: 1,
+
+    minWidth: 0,
   },
 
   // ============================================================
@@ -1414,21 +1620,16 @@ const styles = StyleSheet.create({
   // ============================================================
 
   header: {
+    width: "100%",
+
     flexDirection: "row",
     alignItems: "center",
 
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 12,
-
-    gap: 12,
+    minWidth: 0,
   },
 
   backButton: {
-    width: 42,
-    height: 42,
-
-    borderRadius: 14,
+    flexShrink: 0,
 
     alignItems: "center",
     justifyContent: "center",
@@ -1441,35 +1642,27 @@ const styles = StyleSheet.create({
   searchContainer: {
     flex: 1,
 
-    height: 48,
+    minWidth: 0,
 
     flexDirection: "row",
     alignItems: "center",
 
     borderWidth: 1,
-    borderRadius: 15,
-
-    paddingLeft: 12,
-    paddingRight: 6,
-  },
-
-  searchIcon: {
-    marginRight: 8,
   },
 
   searchInput: {
     flex: 1,
 
-    height: 48,
-
-    fontSize: 14,
+    minWidth: 0,
 
     paddingVertical: 0,
+    paddingHorizontal: 0,
+
+    includeFontPadding: false,
   },
 
   clearButton: {
-    width: 38,
-    height: 40,
+    flexShrink: 0,
 
     alignItems: "center",
     justifyContent: "center",
@@ -1484,13 +1677,11 @@ const styles = StyleSheet.create({
 
     alignItems: "center",
     justifyContent: "center",
+
+    paddingHorizontal: 24,
   },
 
-  loadingText: {
-    marginTop: 12,
-
-    fontSize: 14,
-  },
+  loadingText: {},
 
   // ============================================================
   // EMPTY
@@ -1501,31 +1692,22 @@ const styles = StyleSheet.create({
 
     alignItems: "center",
     justifyContent: "center",
-
-    paddingHorizontal: 30,
   },
 
   emptyEmoji: {
-    fontSize: 56,
+    textAlign: "center",
   },
 
   emptyTitle: {
-    marginTop: 16,
-
-    fontSize: 16,
     fontWeight: "600",
 
     textAlign: "center",
   },
 
   emptySubtitle: {
-    marginTop: 8,
-
-    fontSize: 13,
-
     textAlign: "center",
 
-    lineHeight: 20,
+    maxWidth: 500,
   },
 
   // ============================================================
@@ -1533,49 +1715,50 @@ const styles = StyleSheet.create({
   // ============================================================
 
   suggestionHeader: {
-    height: 48,
-
-    paddingHorizontal: 18,
+    width: "100%",
 
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+
+    minWidth: 0,
   },
 
   suggestionHeaderText: {
-    fontSize: 13,
     fontWeight: "600",
+
+    flexShrink: 1,
   },
 
   suggestionItem: {
+    width: "100%",
+
     minHeight: 58,
 
     flexDirection: "row",
     alignItems: "center",
 
-    paddingHorizontal: 18,
-
     borderBottomWidth:
       StyleSheet.hairlineWidth,
+
+    minWidth: 0,
   },
 
   suggestionIcon: {
-    width: 36,
-    height: 36,
-
-    borderRadius: 10,
+    flexShrink: 0,
 
     alignItems: "center",
     justifyContent: "center",
-
-    marginRight: 12,
   },
 
   suggestionText: {
     flex: 1,
 
-    fontSize: 14,
+    minWidth: 0,
+
     fontWeight: "500",
+
+    flexShrink: 1,
   },
 
   // ============================================================
@@ -1583,25 +1766,29 @@ const styles = StyleSheet.create({
   // ============================================================
 
   resultsContainer: {
-    paddingHorizontal: 16,
-    paddingBottom: 30,
+    flexGrow: 1,
   },
 
   resultsHeader: {
+    width: "100%",
+
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
 
-    marginBottom: 14,
+    minWidth: 0,
   },
 
   resultsTitle: {
-    fontSize: 17,
     fontWeight: "700",
+
+    flexShrink: 1,
+
+    marginRight: 10,
   },
 
   resultsCount: {
-    fontSize: 12,
+    flexShrink: 0,
   },
 
   // ============================================================
@@ -1609,18 +1796,16 @@ const styles = StyleSheet.create({
   // ============================================================
 
   foodCard: {
+    width: "100%",
+
     minHeight: 84,
 
     flexDirection: "row",
     alignItems: "center",
 
-    borderRadius: 16,
-
     borderWidth: 1,
 
-    marginBottom: 12,
-
-    padding: 10,
+    minWidth: 0,
 
     shadowColor: "#000000",
 
@@ -1636,10 +1821,7 @@ const styles = StyleSheet.create({
   },
 
   imageContainer: {
-    width: 64,
-    height: 64,
-
-    borderRadius: 11,
+    flexShrink: 0,
 
     overflow: "hidden",
   },
@@ -1663,29 +1845,25 @@ const styles = StyleSheet.create({
   foodInfo: {
     flex: 1,
 
-    paddingHorizontal: 12,
+    minWidth: 0,
+
+    flexShrink: 1,
   },
 
   foodName: {
-    fontSize: 15,
-
     fontWeight: "600",
 
-    lineHeight: 20,
+    flexShrink: 1,
   },
 
   foodPrice: {
-    marginTop: 7,
-
-    fontSize: 14,
-
     fontWeight: "700",
+
+    flexShrink: 0,
   },
 
   foodCategory: {
-    marginTop: 3,
-
-    fontSize: 11,
+    flexShrink: 1,
   },
 
   // ============================================================
@@ -1693,10 +1871,7 @@ const styles = StyleSheet.create({
   // ============================================================
 
   arrowContainer: {
-    width: 34,
-    height: 34,
-
-    borderRadius: 10,
+    flexShrink: 0,
 
     alignItems: "center",
     justifyContent: "center",

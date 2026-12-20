@@ -1,8 +1,9 @@
+
 import React, { useEffect, useState } from "react";
 
 import {
   ActivityIndicator,
-  Alert,
+  Modal,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -15,6 +16,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
+import Toast from "react-native-toast-message";
 
 import { useApp } from "./_layout";
 
@@ -40,6 +42,21 @@ const DEFAULT_SETTINGS = {
   promotionalOffers: true,
   locationAccess: true,
   analytics: false,
+};
+
+// ============================================================
+// TOAST HELPER
+// ============================================================
+
+const showToast = (type, title, message) => {
+  Toast.show({
+    type,
+    text1: title,
+    text2: message,
+    position: "top",
+    visibilityTime: 2500,
+    topOffset: 55,
+  });
 };
 
 // ============================================================
@@ -83,6 +100,13 @@ const SettingsScreen = () => {
   const [savingKey, setSavingKey] = useState(null);
 
   // ==========================================================
+  // RESET CONFIRMATION STATE
+  // ==========================================================
+
+  const [resetConfirmVisible, setResetConfirmVisible] =
+    useState(false);
+
+  // ==========================================================
   // LOAD SETTINGS
   // ==========================================================
 
@@ -121,38 +145,31 @@ const SettingsScreen = () => {
       ]);
 
       if (savedPush !== null) {
-        setPushNotifications(
-          savedPush === "true"
-        );
+        setPushNotifications(savedPush === "true");
       }
 
       if (savedEmail !== null) {
-        setEmailUpdates(
-          savedEmail === "true"
-        );
+        setEmailUpdates(savedEmail === "true");
       }
 
       if (savedPromotional !== null) {
-        setPromotionalOffers(
-          savedPromotional === "true"
-        );
+        setPromotionalOffers(savedPromotional === "true");
       }
 
       if (savedLocation !== null) {
-        setLocationAccess(
-          savedLocation === "true"
-        );
+        setLocationAccess(savedLocation === "true");
       }
 
       if (savedAnalytics !== null) {
-        setAnalytics(
-          savedAnalytics === "true"
-        );
+        setAnalytics(savedAnalytics === "true");
       }
     } catch (error) {
-      console.error(
-        "LOAD SETTINGS ERROR:",
-        error
+      console.error("LOAD SETTINGS ERROR:", error);
+
+      showToast(
+        "error",
+        "Loading Failed",
+        "Unable to load your settings."
       );
     } finally {
       setIsLoading(false);
@@ -171,16 +188,21 @@ const SettingsScreen = () => {
         key,
         String(value)
       );
+
+      return true;
     } catch (error) {
       console.error(
         `SAVE SETTING ERROR [${key}]:`,
         error
       );
 
-      Alert.alert(
-        "Error",
+      showToast(
+        "error",
+        "Save Failed",
         "Unable to save this setting. Please try again."
       );
+
+      return false;
     } finally {
       setSavingKey(null);
     }
@@ -194,9 +216,12 @@ const SettingsScreen = () => {
     try {
       await toggleTheme();
     } catch (error) {
-      console.error(
-        "TOGGLE THEME ERROR:",
-        error
+      console.error("TOGGLE THEME ERROR:", error);
+
+      showToast(
+        "error",
+        "Theme Update Failed",
+        "Unable to change the appearance."
       );
     }
   };
@@ -208,10 +233,14 @@ const SettingsScreen = () => {
   const togglePushNotifications = async (value) => {
     setPushNotifications(value);
 
-    await saveSetting(
+    const saved = await saveSetting(
       STORAGE_KEYS.pushNotifications,
       value
     );
+
+    if (!saved) {
+      setPushNotifications(!value);
+    }
   };
 
   // ==========================================================
@@ -221,10 +250,14 @@ const SettingsScreen = () => {
   const toggleEmailUpdates = async (value) => {
     setEmailUpdates(value);
 
-    await saveSetting(
+    const saved = await saveSetting(
       STORAGE_KEYS.emailUpdates,
       value
     );
+
+    if (!saved) {
+      setEmailUpdates(!value);
+    }
   };
 
   // ==========================================================
@@ -234,10 +267,14 @@ const SettingsScreen = () => {
   const togglePromotionalOffers = async (value) => {
     setPromotionalOffers(value);
 
-    await saveSetting(
+    const saved = await saveSetting(
       STORAGE_KEYS.promotionalOffers,
       value
     );
+
+    if (!saved) {
+      setPromotionalOffers(!value);
+    }
   };
 
   // ==========================================================
@@ -247,10 +284,14 @@ const SettingsScreen = () => {
   const toggleLocationAccess = async (value) => {
     setLocationAccess(value);
 
-    await saveSetting(
+    const saved = await saveSetting(
       STORAGE_KEYS.locationAccess,
       value
     );
+
+    if (!saved) {
+      setLocationAccess(!value);
+    }
   };
 
   // ==========================================================
@@ -260,110 +301,103 @@ const SettingsScreen = () => {
   const toggleAnalytics = async (value) => {
     setAnalytics(value);
 
-    await saveSetting(
+    const saved = await saveSetting(
       STORAGE_KEYS.analytics,
       value
     );
+
+    if (!saved) {
+      setAnalytics(!value);
+    }
   };
 
   // ==========================================================
-  // RESET SETTINGS
+  // RESET SETTINGS - OPEN CONFIRMATION
   // ==========================================================
 
   const resetSettings = () => {
-    Alert.alert(
-      "Reset Settings",
-      "Are you sure you want to restore all settings to their defaults?",
-      [
-        {
-          text: "Cancel",
-          style: "cancel",
-        },
-        {
-          text: "Reset",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              setIsLoading(true);
+    setResetConfirmVisible(true);
+  };
 
-              await Promise.all([
-                AsyncStorage.setItem(
-                  STORAGE_KEYS.pushNotifications,
-                  String(
-                    DEFAULT_SETTINGS.pushNotifications
-                  )
-                ),
+  // ==========================================================
+  // CONFIRM RESET SETTINGS
+  // ==========================================================
 
-                AsyncStorage.setItem(
-                  STORAGE_KEYS.emailUpdates,
-                  String(
-                    DEFAULT_SETTINGS.emailUpdates
-                  )
-                ),
+  const confirmResetSettings = async () => {
+    if (isLoading) {
+      return;
+    }
 
-                AsyncStorage.setItem(
-                  STORAGE_KEYS.promotionalOffers,
-                  String(
-                    DEFAULT_SETTINGS.promotionalOffers
-                  )
-                ),
+    setResetConfirmVisible(false);
+    setIsLoading(true);
 
-                AsyncStorage.setItem(
-                  STORAGE_KEYS.locationAccess,
-                  String(
-                    DEFAULT_SETTINGS.locationAccess
-                  )
-                ),
+    try {
+      await Promise.all([
+        AsyncStorage.setItem(
+          STORAGE_KEYS.pushNotifications,
+          String(DEFAULT_SETTINGS.pushNotifications)
+        ),
 
-                AsyncStorage.setItem(
-                  STORAGE_KEYS.analytics,
-                  String(
-                    DEFAULT_SETTINGS.analytics
-                  )
-                ),
-              ]);
+        AsyncStorage.setItem(
+          STORAGE_KEYS.emailUpdates,
+          String(DEFAULT_SETTINGS.emailUpdates)
+        ),
 
-              setPushNotifications(
-                DEFAULT_SETTINGS.pushNotifications
-              );
+        AsyncStorage.setItem(
+          STORAGE_KEYS.promotionalOffers,
+          String(DEFAULT_SETTINGS.promotionalOffers)
+        ),
 
-              setEmailUpdates(
-                DEFAULT_SETTINGS.emailUpdates
-              );
+        AsyncStorage.setItem(
+          STORAGE_KEYS.locationAccess,
+          String(DEFAULT_SETTINGS.locationAccess)
+        ),
 
-              setPromotionalOffers(
-                DEFAULT_SETTINGS.promotionalOffers
-              );
+        AsyncStorage.setItem(
+          STORAGE_KEYS.analytics,
+          String(DEFAULT_SETTINGS.analytics)
+        ),
+      ]);
 
-              setLocationAccess(
-                DEFAULT_SETTINGS.locationAccess
-              );
+      setPushNotifications(
+        DEFAULT_SETTINGS.pushNotifications
+      );
 
-              setAnalytics(
-                DEFAULT_SETTINGS.analytics
-              );
+      setEmailUpdates(
+        DEFAULT_SETTINGS.emailUpdates
+      );
 
-              Alert.alert(
-                "Settings Reset",
-                "All settings have been restored to their default values."
-              );
-            } catch (error) {
-              console.error(
-                "RESET SETTINGS ERROR:",
-                error
-              );
+      setPromotionalOffers(
+        DEFAULT_SETTINGS.promotionalOffers
+      );
 
-              Alert.alert(
-                "Error",
-                "Unable to reset settings."
-              );
-            } finally {
-              setIsLoading(false);
-            }
-          },
-        },
-      ]
-    );
+      setLocationAccess(
+        DEFAULT_SETTINGS.locationAccess
+      );
+
+      setAnalytics(
+        DEFAULT_SETTINGS.analytics
+      );
+
+      showToast(
+        "success",
+        "Settings Reset",
+        "All settings have been restored to their default values."
+      );
+    } catch (error) {
+      console.error(
+        "RESET SETTINGS ERROR:",
+        error
+      );
+
+      showToast(
+        "error",
+        "Reset Failed",
+        "Unable to reset settings. Please try again."
+      );
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // ==========================================================
@@ -390,16 +424,13 @@ const SettingsScreen = () => {
   }) => {
     return (
       <View style={styles.row}>
-        {/* ICON */}
-
         <View
           style={[
             styles.iconContainer,
             {
-              backgroundColor:
-                isDarkMode
-                  ? "rgba(249,115,22,0.15)"
-                  : colors.backgroundSelected,
+              backgroundColor: isDarkMode
+                ? "rgba(249,115,22,0.15)"
+                : colors.backgroundSelected,
             },
           ]}
         >
@@ -409,8 +440,6 @@ const SettingsScreen = () => {
             color={colors.orange}
           />
         </View>
-
-        {/* TEXT */}
 
         <View style={styles.rowContent}>
           <Text
@@ -429,8 +458,7 @@ const SettingsScreen = () => {
               style={[
                 styles.rowDescription,
                 {
-                  color:
-                    colors.mutedForeground,
+                  color: colors.mutedForeground,
                 },
               ]}
             >
@@ -438,8 +466,6 @@ const SettingsScreen = () => {
             </Text>
           ) : null}
         </View>
-
-        {/* TRAILING */}
 
         <View style={styles.trailing}>
           {trailing}
@@ -456,9 +482,7 @@ const SettingsScreen = () => {
     title,
     children,
   }) => {
-    const items = React.Children.toArray(
-      children
-    );
+    const items = React.Children.toArray(children);
 
     return (
       <View style={styles.section}>
@@ -466,8 +490,7 @@ const SettingsScreen = () => {
           style={[
             styles.sectionTitle,
             {
-              color:
-                colors.mutedForeground,
+              color: colors.mutedForeground,
             },
           ]}
         >
@@ -478,14 +501,9 @@ const SettingsScreen = () => {
           style={[
             styles.sectionCard,
             {
-              backgroundColor:
-                colors.card,
-
-              borderColor:
-                colors.border,
-
-              shadowColor:
-                colors.shadowColor,
+              backgroundColor: colors.card,
+              borderColor: colors.border,
+              shadowColor: colors.shadowColor,
             },
           ]}
         >
@@ -493,14 +511,12 @@ const SettingsScreen = () => {
             <React.Fragment key={index}>
               {item}
 
-              {index <
-                items.length - 1 && (
+              {index < items.length - 1 && (
                 <View
                   style={[
                     styles.divider,
                     {
-                      backgroundColor:
-                        colors.border,
+                      backgroundColor: colors.border,
                     },
                   ]}
                 />
@@ -521,8 +537,7 @@ const SettingsScreen = () => {
     onValueChange,
     storageKey
   ) => {
-    const isSaving =
-      savingKey === storageKey;
+    const isSaving = savingKey === storageKey;
 
     return (
       <View style={styles.switchContainer}>
@@ -534,10 +549,8 @@ const SettingsScreen = () => {
         ) : (
           <Switch
             value={value}
-            onValueChange={
-              onValueChange
-            }
-            disabled={isSaving}
+            onValueChange={onValueChange}
+            disabled={savingKey !== null}
             trackColor={{
               false: isDarkMode
                 ? "#444444"
@@ -573,8 +586,7 @@ const SettingsScreen = () => {
         style={[
           styles.loadingContainer,
           {
-            backgroundColor:
-              colors.background,
+            backgroundColor: colors.background,
           },
         ]}
       >
@@ -584,9 +596,7 @@ const SettingsScreen = () => {
               ? "light-content"
               : "dark-content"
           }
-          backgroundColor={
-            colors.background
-          }
+          backgroundColor={colors.background}
         />
 
         <ActivityIndicator
@@ -598,8 +608,7 @@ const SettingsScreen = () => {
           style={[
             styles.loadingText,
             {
-              color:
-                colors.mutedForeground,
+              color: colors.mutedForeground,
             },
           ]}
         >
@@ -618,22 +627,17 @@ const SettingsScreen = () => {
       style={[
         styles.container,
         {
-          backgroundColor:
-            colors.background,
+          backgroundColor: colors.background,
         },
       ]}
     >
-      {/* STATUS BAR */}
-
       <StatusBar
         barStyle={
           isDarkMode
             ? "light-content"
             : "dark-content"
         }
-        backgroundColor={
-          colors.background
-        }
+        backgroundColor={colors.background}
       />
 
       {/* HEADER */}
@@ -642,8 +646,7 @@ const SettingsScreen = () => {
         style={[
           styles.header,
           {
-            backgroundColor:
-              colors.background,
+            backgroundColor: colors.background,
           },
         ]}
       >
@@ -653,10 +656,9 @@ const SettingsScreen = () => {
           style={[
             styles.headerBackButton,
             {
-              backgroundColor:
-                isDarkMode
-                  ? "#252525"
-                  : "#F1F1F1",
+              backgroundColor: isDarkMode
+                ? "#252525"
+                : "#F1F1F1",
             },
           ]}
         >
@@ -671,17 +673,14 @@ const SettingsScreen = () => {
           style={[
             styles.headerTitle,
             {
-              color:
-                colors.foreground,
+              color: colors.foreground,
             },
           ]}
         >
           Settings
         </Text>
 
-        <View
-          style={styles.headerSpacer}
-        />
+        <View style={styles.headerSpacer} />
       </View>
 
       {/* BODY */}
@@ -690,20 +689,13 @@ const SettingsScreen = () => {
         style={[
           styles.scrollView,
           {
-            backgroundColor:
-              colors.background,
+            backgroundColor: colors.background,
           },
         ]}
-        contentContainerStyle={
-          styles.scrollContent
-        }
-        showsVerticalScrollIndicator={
-          false
-        }
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
       >
-        {/* ====================================================
-            APPEARANCE
-        ==================================================== */}
+        {/* APPEARANCE */}
 
         <SettingSection title="Appearance">
           <SettingRow
@@ -726,9 +718,7 @@ const SettingsScreen = () => {
           />
         </SettingSection>
 
-        {/* ====================================================
-            NOTIFICATIONS
-        ==================================================== */}
+        {/* NOTIFICATIONS */}
 
         <SettingSection title="Notifications">
           <SettingRow
@@ -765,9 +755,7 @@ const SettingsScreen = () => {
           />
         </SettingSection>
 
-        {/* ====================================================
-            PRIVACY
-        ==================================================== */}
+        {/* PRIVACY */}
 
         <SettingSection title="Privacy">
           <SettingRow
@@ -793,9 +781,7 @@ const SettingsScreen = () => {
           />
         </SettingSection>
 
-        {/* ====================================================
-            APP INFO
-        ==================================================== */}
+        {/* APP INFO */}
 
         <SettingSection title="App Info">
           <SettingRow
@@ -807,8 +793,7 @@ const SettingsScreen = () => {
                 style={[
                   styles.versionText,
                   {
-                    color:
-                      colors.mutedForeground,
+                    color: colors.mutedForeground,
                   },
                 ]}
               >
@@ -818,9 +803,7 @@ const SettingsScreen = () => {
           />
         </SettingSection>
 
-        {/* ====================================================
-            RESET
-        ==================================================== */}
+        {/* RESET */}
 
         <TouchableOpacity
           activeOpacity={0.8}
@@ -828,15 +811,13 @@ const SettingsScreen = () => {
           style={[
             styles.resetButton,
             {
-              backgroundColor:
-                isDarkMode
-                  ? "#2A1714"
-                  : "#FFF1EC",
+              backgroundColor: isDarkMode
+                ? "#2A1714"
+                : "#FFF1EC",
 
-              borderColor:
-                isDarkMode
-                  ? "#5A2920"
-                  : "#FFD4C4",
+              borderColor: isDarkMode
+                ? "#5A2920"
+                : "#FFD4C4",
             },
           ]}
         >
@@ -844,10 +825,9 @@ const SettingsScreen = () => {
             style={[
               styles.resetIcon,
               {
-                backgroundColor:
-                  isDarkMode
-                    ? "#452019"
-                    : "#FFE1D6",
+                backgroundColor: isDarkMode
+                  ? "#452019"
+                  : "#FFE1D6",
               },
             ]}
           >
@@ -858,15 +838,12 @@ const SettingsScreen = () => {
             />
           </View>
 
-          <View
-            style={styles.resetContent}
-          >
+          <View style={styles.resetContent}>
             <Text
               style={[
                 styles.resetTitle,
                 {
-                  color:
-                    colors.foreground,
+                  color: colors.foreground,
                 },
               ]}
             >
@@ -877,8 +854,7 @@ const SettingsScreen = () => {
               style={[
                 styles.resetDescription,
                 {
-                  color:
-                    colors.mutedForeground,
+                  color: colors.mutedForeground,
                 },
               ]}
             >
@@ -895,16 +871,13 @@ const SettingsScreen = () => {
 
         {/* BOTTOM */}
 
-        <View
-          style={styles.bottomSpacing}
-        />
+        <View style={styles.bottomSpacing} />
 
         <Text
           style={[
             styles.footerText,
             {
-              color:
-                colors.mutedForeground,
+              color: colors.mutedForeground,
             },
           ]}
         >
@@ -915,14 +888,111 @@ const SettingsScreen = () => {
           style={[
             styles.footerVersion,
             {
-              color:
-                colors.mutedForeground,
+              color: colors.mutedForeground,
             },
           ]}
         >
           Version 1.0.0
         </Text>
       </ScrollView>
+
+      {/* ======================================================
+          RESET CONFIRMATION MODAL
+      ====================================================== */}
+
+      <Modal
+        visible={resetConfirmVisible}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setResetConfirmVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View
+            style={[
+              styles.confirmationCard,
+              {
+                backgroundColor: colors.card,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.confirmationIcon,
+                {
+                  backgroundColor: isDarkMode
+                    ? "#452019"
+                    : "#FFE1D6",
+                },
+              ]}
+            >
+              <Ionicons
+                name="refresh-outline"
+                size={27}
+                color={colors.orange}
+              />
+            </View>
+
+            <Text
+              style={[
+                styles.confirmationTitle,
+                {
+                  color: colors.foreground,
+                },
+              ]}
+            >
+              Reset Settings?
+            </Text>
+
+            <Text
+              style={[
+                styles.confirmationMessage,
+                {
+                  color: colors.mutedForeground,
+                },
+              ]}
+            >
+              Are you sure you want to restore all settings to their default values?
+            </Text>
+
+            <View style={styles.confirmationActions}>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => setResetConfirmVisible(false)}
+                style={[
+                  styles.cancelButton,
+                  {
+                    backgroundColor: isDarkMode
+                      ? "#303030"
+                      : "#F3F4F6",
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.cancelButtonText,
+                    {
+                      color: colors.foreground,
+                    },
+                  ]}
+                >
+                  Cancel
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={confirmResetSettings}
+                style={styles.confirmButton}
+              >
+                <Text style={styles.confirmButtonText}>
+                  Reset
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -947,34 +1017,26 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
 
-  // ==========================================================
   // HEADER
-  // ==========================================================
 
   header: {
     height: 64,
-
     flexDirection: "row",
     alignItems: "center",
-
     paddingHorizontal: 16,
   },
 
   headerBackButton: {
     width: 42,
     height: 42,
-
     borderRadius: 13,
-
     alignItems: "center",
     justifyContent: "center",
   },
 
   headerTitle: {
     flex: 1,
-
     marginLeft: 12,
-
     fontSize: 20,
     fontWeight: "700",
   },
@@ -983,9 +1045,7 @@ const styles = StyleSheet.create({
     width: 42,
   },
 
-  // ==========================================================
   // SCROLL
-  // ==========================================================
 
   scrollView: {
     flex: 1,
@@ -997,9 +1057,7 @@ const styles = StyleSheet.create({
     paddingBottom: 30,
   },
 
-  // ==========================================================
   // SECTION
-  // ==========================================================
 
   section: {
     marginBottom: 18,
@@ -1008,67 +1066,49 @@ const styles = StyleSheet.create({
   sectionTitle: {
     marginLeft: 4,
     marginBottom: 8,
-
     fontSize: 13,
     fontWeight: "700",
-
     textTransform: "uppercase",
     letterSpacing: 0.5,
   },
 
   sectionCard: {
     borderRadius: 16,
-
     borderWidth: 1,
-
     overflow: "hidden",
-
     shadowOffset: {
       width: 0,
       height: 2,
     },
-
     shadowOpacity: 0.04,
     shadowRadius: 6,
-
     elevation: 2,
   },
 
-  // ==========================================================
   // ROW
-  // ==========================================================
 
   row: {
     minHeight: 72,
-
     flexDirection: "row",
     alignItems: "center",
-
     paddingHorizontal: 16,
     paddingVertical: 10,
   },
 
-  // ==========================================================
   // ICON
-  // ==========================================================
 
   iconContainer: {
     width: 38,
     height: 38,
-
     borderRadius: 11,
-
     alignItems: "center",
     justifyContent: "center",
   },
 
-  // ==========================================================
   // CONTENT
-  // ==========================================================
 
   rowContent: {
     flex: 1,
-
     marginLeft: 14,
     paddingRight: 10,
   },
@@ -1080,28 +1120,21 @@ const styles = StyleSheet.create({
 
   rowDescription: {
     marginTop: 3,
-
     fontSize: 11.5,
-
     lineHeight: 16,
   },
 
-  // ==========================================================
   // TRAILING
-  // ==========================================================
 
   trailing: {
     marginLeft: 6,
-
     minWidth: 45,
-
     alignItems: "center",
     justifyContent: "center",
   },
 
   switchContainer: {
     minWidth: 45,
-
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1111,48 +1144,35 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
 
-  // ==========================================================
   // DIVIDER
-  // ==========================================================
 
   divider: {
     height: StyleSheet.hairlineWidth,
-
     marginLeft: 68,
   },
 
-  // ==========================================================
   // RESET
-  // ==========================================================
 
   resetButton: {
     minHeight: 70,
-
     flexDirection: "row",
     alignItems: "center",
-
     paddingHorizontal: 14,
-
     borderRadius: 16,
-
     borderWidth: 1,
-
     marginTop: 2,
   },
 
   resetIcon: {
     width: 38,
     height: 38,
-
     borderRadius: 11,
-
     alignItems: "center",
     justifyContent: "center",
   },
 
   resetContent: {
     flex: 1,
-
     marginLeft: 12,
   },
 
@@ -1163,13 +1183,10 @@ const styles = StyleSheet.create({
 
   resetDescription: {
     marginTop: 3,
-
     fontSize: 11.5,
   },
 
-  // ==========================================================
   // FOOTER
-  // ==========================================================
 
   bottomSpacing: {
     height: 45,
@@ -1177,17 +1194,90 @@ const styles = StyleSheet.create({
 
   footerText: {
     textAlign: "center",
-
     fontSize: 13,
     fontWeight: "600",
   },
 
   footerVersion: {
     textAlign: "center",
-
     marginTop: 4,
-
     fontSize: 11,
+  },
+
+  // CONFIRMATION MODAL
+
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 25,
+  },
+
+  confirmationCard: {
+    width: "100%",
+    maxWidth: 380,
+    borderRadius: 24,
+    padding: 24,
+    alignItems: "center",
+    elevation: 10,
+  },
+
+  confirmationIcon: {
+    width: 58,
+    height: 58,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 16,
+  },
+
+  confirmationTitle: {
+    fontSize: 20,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+
+  confirmationMessage: {
+    fontSize: 14,
+    lineHeight: 21,
+    textAlign: "center",
+    marginTop: 10,
+  },
+
+  confirmationActions: {
+    flexDirection: "row",
+    width: "100%",
+    gap: 12,
+    marginTop: 24,
+  },
+
+  cancelButton: {
+    flex: 1,
+    height: 48,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  cancelButtonText: {
+    fontSize: 14,
+    fontWeight: "600",
+  },
+
+  confirmButton: {
+    flex: 1,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: "#F97316",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  confirmButtonText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "700",
   },
 });
 

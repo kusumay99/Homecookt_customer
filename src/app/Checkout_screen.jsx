@@ -3,7 +3,6 @@ import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -15,6 +14,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import Toast from "react-native-toast-message";
 import { useApp } from "./_layout";
 
 const BASE_URL = "https://api.homecookt.com";
@@ -74,18 +74,12 @@ const CheckoutScreen = () => {
         );
 
       if (!token) {
-        Alert.alert(
-          "Login Required",
-          "Please login again to continue.",
-          [
-            {
-              text: "OK",
-              onPress: () => {
-                router.replace("/Login_screen");
-              },
-            },
-          ]
-        );
+        Toast.show({
+          type: "error",
+          text1: "Login Required",
+          text2: "Please login again to continue.",
+        });
+        router.replace("/Login_screen");
 
         return;
       }
@@ -129,29 +123,25 @@ const CheckoutScreen = () => {
       }
 
       if (response.status === 401) {
-        Alert.alert(
-          "Session Expired",
-          "Please login again to continue.",
-          [
-            {
-              text: "OK",
-              onPress: () => {
-                router.replace("/Login_screen");
-              },
-            },
-          ]
-        );
+        Toast.show({
+          type: "error",
+          text1: "Session Expired",
+          text2: "Please login again to continue.",
+        });
+        router.replace("/Login_screen");
 
         return;
       }
 
       if (!response.ok) {
-        Alert.alert(
-          "Cart Error",
-          data?.detail ||
-          data?.message ||
-          `Unable to load cart (${response.status})`
-        );
+        Toast.show({
+          type: "error",
+          text1: "Cart Error",
+          text2: String(
+            data?.detail || data?.message ||
+            `Unable to load cart (${response.status})`
+          ),
+        });
 
         return;
       }
@@ -197,10 +187,11 @@ const CheckoutScreen = () => {
         error
       );
 
-      Alert.alert(
-        "Connection Error",
-        "Unable to load your cart. Please try again."
-      );
+      Toast.show({
+        type: "error",
+        text1: "Connection Error",
+        text2: "Unable to load your cart. Please try again.",
+      });
     } finally {
       setIsCartLoading(false);
     }
@@ -224,10 +215,11 @@ const CheckoutScreen = () => {
     // ----------------------------------------------------------
 
     if (cartItems.length === 0) {
-      Alert.alert(
-        "Empty Cart",
-        "Your cart is empty."
-      );
+      Toast.show({
+        type: "error",
+        text1: "Empty Cart",
+        text2: "Your cart is empty.",
+      });
 
       return;
     }
@@ -237,10 +229,11 @@ const CheckoutScreen = () => {
     // ----------------------------------------------------------
 
     if (!address.trim()) {
-      Alert.alert(
-        "Delivery Address",
-        "Please enter your delivery address."
-      );
+      Toast.show({
+        type: "error",
+        text1: "Delivery Address",
+        text2: "Please enter your delivery address.",
+      });
 
       return;
     }
@@ -265,10 +258,12 @@ const CheckoutScreen = () => {
       );
 
       if (!token) {
-        Alert.alert(
-          "Login Required",
-          "Your session has expired. Please login again."
-        );
+        Toast.show({
+          type: "error",
+          text1: "Login Required",
+          text2: "Your session has expired. Please login again.",
+        });
+        router.replace("/Login_screen");
 
         return;
       }
@@ -387,27 +382,17 @@ const CheckoutScreen = () => {
           data?.message ||
           "Your order has been placed successfully.";
 
-        Alert.alert(
-          "Order Placed Successfully 🎉",
-          `${message}\n\n` +
-          `Order ID: ${orderId}\n` +
-          `Status: ${orderStatus}\n` +
-          `Payment: ${paymentStatus}`,
-          [
-            {
-              text: "OK",
-              onPress: () => {
-                /*
-                 * Replace the current checkout route
-                 * with your main navigation screen.
-                 */
-                router.replace(
-                  "/Main_navigation"
-                );
-              },
-            },
-          ]
-        );
+        Toast.show({
+          type: "success",
+          text1: "Order Placed Successfully 🎉",
+          text2:
+            `${message}\n` +
+            `Order ID: ${orderId} | ` +
+            `Status: ${orderStatus} | ` +
+            `Payment: ${paymentStatus}`,
+          visibilityTime: 3500,
+        });
+        router.replace("/Main_navigation");
 
         return;
       }
@@ -417,18 +402,12 @@ const CheckoutScreen = () => {
       // --------------------------------------------------------
 
       if (response.status === 401) {
-        Alert.alert(
-          "Session Expired",
-          "Please login again to continue.",
-          [
-            {
-              text: "OK",
-              onPress: () => {
-                router.replace("/Login");
-              },
-            },
-          ]
-        );
+        Toast.show({
+          type: "error",
+          text1: "Session Expired",
+          text2: "Please login again to continue.",
+        });
+        router.replace("/Login");
 
         return;
       }
@@ -460,21 +439,24 @@ const CheckoutScreen = () => {
           responseText;
       }
 
-      Alert.alert(
-        "Checkout Failed",
-        errorMessage
-      );
+      Toast.show({
+        type: "error",
+        text1: "Checkout Failed",
+        text2: String(errorMessage),
+      });
     } catch (error) {
       console.log(
         "CHECKOUT ERROR:",
         error
       );
 
-      Alert.alert(
-        "Error",
-        error?.message ||
-        "Unable to connect to the server. Please try again."
-      );
+      Toast.show({
+        type: "error",
+        text1: "Error",
+        text2:
+          error?.message ||
+          "Unable to connect to the server. Please try again.",
+      });
     } finally {
       setIsLoading(false);
     }

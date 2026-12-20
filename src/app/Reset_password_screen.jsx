@@ -1,35 +1,40 @@
-import React, { useState } from "react";
+
+import { useState } from "react";
+
 import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TextInput,
-  TouchableOpacity,
+  ActivityIndicator,
+  Alert,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
-  Keyboard,
-  Alert,
-  ActivityIndicator,
+  ScrollView,
   StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
 
-import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
+import { router, useLocalSearchParams } from "expo-router";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 const BASE_URL = "https://api.homecookt.com";
+const RESET_PASSWORD_ENDPOINT =
+  `${BASE_URL}/api/v1/users/reset-password`;
 
-const ResetPasswordScreen = ({ navigation, route }) => {
-  // ============================================================
-  // EMAIL FROM NAVIGATION
-  // ============================================================
+const ResetPasswordScreen = () => {
+  // Email passed from Forgot Password screen
+  const params = useLocalSearchParams();
 
-  const email = route?.params?.email || route?.params?.value || "";
+  const emailParam = params?.email || params?.value || "";
+  const email = Array.isArray(emailParam)
+    ? emailParam[0]
+    : emailParam;
 
-  // ============================================================
-  // STATE
-  // ============================================================
-
+  // State
   const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -42,15 +47,14 @@ const ResetPasswordScreen = ({ navigation, route }) => {
 
   const [errors, setErrors] = useState({});
 
-  // ============================================================
-  // VALIDATION
-  // ============================================================
-
+  // Validate form
   const validateForm = () => {
     const newErrors = {};
 
     if (!otp.trim()) {
       newErrors.otp = "Enter OTP";
+    } else if (!/^\d{6}$/.test(otp.trim())) {
+      newErrors.otp = "Enter the 6-digit OTP";
     }
 
     if (!password.trim()) {
@@ -70,28 +74,37 @@ const ResetPasswordScreen = ({ navigation, route }) => {
     return Object.keys(newErrors).length === 0;
   };
 
-  // ============================================================
-  // RESET PASSWORD API
-  // ============================================================
+  // Clear an individual input error
+  const clearError = (field) => {
+    if (errors[field]) {
+      setErrors((previous) => ({
+        ...previous,
+        [field]: "",
+      }));
+    }
+  };
 
+  // Reset password API
   const resetPassword = async () => {
-    Keyboard.dismiss();
-
-    // ----------------------------------------------------------
-    // Validate email
-    // ----------------------------------------------------------
-
-    if (!email || !email.trim()) {
-      Alert.alert(
-        "Error",
-        "Email is missing. Please restart the forgot password process."
-      );
+    if (isLoading) {
       return;
     }
 
-    // ----------------------------------------------------------
-    // Validate form
-    // ----------------------------------------------------------
+    Keyboard.dismiss();
+
+    if (!email || !email.trim()) {
+      Alert.alert(
+        "Email Missing",
+        "Email information was not received. Please restart the forgot password process.",
+        [
+          {
+            text: "OK",
+            onPress: () => router.replace("/Forgot_password_screen"),
+          },
+        ]
+      );
+      return;
+    }
 
     if (!validateForm()) {
       return;
@@ -99,111 +112,72 @@ const ResetPasswordScreen = ({ navigation, route }) => {
 
     setIsLoading(true);
 
-    // ----------------------------------------------------------
-    // Request body
-    // ----------------------------------------------------------
-
-    const requestBody = {
-      email: email.trim(),
-      otp: otp.trim(),
-      new_password: password.trim(),
-    };
-
-    // ----------------------------------------------------------
-    // Debug logs
-    // ----------------------------------------------------------
-
-    console.log("====================================");
-    console.log("RESET PASSWORD API");
-    console.log("====================================");
-    console.log(
-      "URL:",
-      `${BASE_URL}/api/v1/users/reset-password`
-    );
-    console.log("REQUEST:", requestBody);
+    const controller = new AbortController();
+    let timeoutId;
 
     try {
-      const controller = new AbortController();
-
-      const timeout = setTimeout(() => {
+      timeoutId = setTimeout(() => {
         controller.abort();
       }, 15000);
 
-      const response = await fetch(
-        `${BASE_URL}/api/v1/users/reset-password`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify(requestBody),
-          signal: controller.signal,
-        }
-      );
+      const requestBody = {
+        email: email.trim(),
+        otp: otp.trim(),
+        new_password: password.trim(),
+      };
 
-      clearTimeout(timeout);
-
-      // --------------------------------------------------------
-      // Parse response
-      // --------------------------------------------------------
+      const response = await fetch(RESET_PASSWORD_ENDPOINT, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(requestBody),
+        signal: controller.signal,
+      });
 
       let data = {};
 
-      try {
-        data = await response.json();
-      } catch (error) {
-        data = {
-          message: "Invalid server response",
-        };
+      const responseText = await response.text();
+
+      if (responseText) {
+        try {
+          data = JSON.parse(responseText);
+        } catch {
+          data = {
+            message: responseText,
+          };
+        }
       }
 
-      console.log("STATUS:", response.status);
-      console.log("RESPONSE:", data);
-
-      // --------------------------------------------------------
-      // SUCCESS
-      // --------------------------------------------------------
-
-      if (response.status === 200) {
+      if (response.ok) {
         Alert.alert(
           "Success",
-          data?.message || "Password reset successful",
+          data?.message || "Password reset successful. Please log in with your new password.",
           [
             {
               text: "OK",
               onPress: () => {
-                // Remove all previous screens
-                // and return to Login
-                navigation.reset({
-                  index: 0,
-                  routes: [
-                    {
-                      name: "Login",
-                    },
-                  ],
-                });
+                router.replace("/Login_screen");
               },
             },
-          ]
+          ],
+          {
+            cancelable: false,
+          }
         );
 
         return;
       }
 
-      // --------------------------------------------------------
-      // API ERROR
-      // --------------------------------------------------------
-
       const errorMessage =
         data?.message ||
+        data?.detail ||
         data?.error ||
-        `Reset failed (${response.status})`;
+        `Password reset failed (${response.status}). Please try again.`;
 
       Alert.alert("Reset Failed", errorMessage);
     } catch (error) {
-      console.log("RESET PASSWORD ERROR:", error);
-
       if (error?.name === "AbortError") {
         Alert.alert(
           "Connection Timeout",
@@ -217,30 +191,18 @@ const ResetPasswordScreen = ({ navigation, route }) => {
         );
       }
     } finally {
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+      }
+
       setIsLoading(false);
     }
   };
 
-  // ============================================================
-  // INPUT ERROR CLEAR
-  // ============================================================
-
-  const clearError = (field) => {
-    if (errors[field]) {
-      setErrors((previous) => ({
-        ...previous,
-        [field]: null,
-      }));
-    }
-  };
-
-  // ============================================================
-  // INVALID NAVIGATION
-  // ============================================================
-
-  if (!email) {
+  // Invalid navigation state
+  if (!email || !email.trim()) {
     return (
-      <View style={styles.invalidContainer}>
+      <SafeAreaView style={styles.invalidContainer}>
         <StatusBar
           barStyle="dark-content"
           backgroundColor="#FEF0E6"
@@ -257,25 +219,22 @@ const ResetPasswordScreen = ({ navigation, route }) => {
         </Text>
 
         <Text style={styles.invalidText}>
-          Email information was not provided.
+          Email information was not provided. Please restart the forgot password process.
         </Text>
 
         <TouchableOpacity
           style={styles.backButton}
-          onPress={() => navigation.goBack()}
+          onPress={() => router.replace("/Forgot_password_screen")}
         >
           <Text style={styles.backButtonText}>
             Go Back
           </Text>
         </TouchableOpacity>
-      </View>
+      </SafeAreaView>
     );
   }
 
-  // ============================================================
-  // UI
-  // ============================================================
-
+  // Screen UI
   return (
     <LinearGradient
       colors={[
@@ -283,14 +242,8 @@ const ResetPasswordScreen = ({ navigation, route }) => {
         "#FEF8F3",
         "#FEFBEE",
       ]}
-      start={{
-        x: 0,
-        y: 0,
-      }}
-      end={{
-        x: 1,
-        y: 1,
-      }}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
       style={styles.container}
     >
       <StatusBar
@@ -298,318 +251,288 @@ const ResetPasswordScreen = ({ navigation, route }) => {
         backgroundColor="#FEF0E6"
       />
 
-      <KeyboardAvoidingView
-        style={styles.keyboardView}
-        behavior={
-          Platform.OS === "ios"
-            ? "padding"
-            : undefined
-        }
-      >
-        <ScrollView
-          contentContainerStyle={
-            styles.scrollContent
+      <SafeAreaView style={styles.safeArea}>
+        <KeyboardAvoidingView
+          style={styles.keyboardView}
+          behavior={
+            Platform.OS === "ios"
+              ? "padding"
+              : undefined
           }
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
         >
-          {/* ================================================= */}
-          {/* BACK BUTTON */}
-          {/* ================================================= */}
-
-          <TouchableOpacity
-            style={styles.topBackButton}
-            onPress={() => navigation.goBack()}
+          <ScrollView
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
           >
-            <Ionicons
-              name="arrow-back"
-              size={24}
-              color="#111111"
-            />
-          </TouchableOpacity>
-
-          {/* ================================================= */}
-          {/* MAIN CONTENT */}
-          {/* ================================================= */}
-
-          <View style={styles.content}>
-            {/* ================================================= */}
-            {/* ICON */}
-            {/* ================================================= */}
-
-            <LinearGradient
-              colors={[
-                "#FF7A18",
-                "#F5B83D",
-              ]}
-              start={{
-                x: 0,
-                y: 0,
-              }}
-              end={{
-                x: 1,
-                y: 1,
-              }}
-              style={styles.iconContainer}
+            {/* Back button */}
+            <TouchableOpacity
+              style={styles.topBackButton}
+              onPress={() => router.back()}
+              disabled={isLoading}
             >
               <Ionicons
-                name="lock-open-outline"
-                size={42}
-                color="#FFFFFF"
+                name="arrow-back"
+                size={24}
+                color="#111111"
               />
-            </LinearGradient>
+            </TouchableOpacity>
 
-            {/* ================================================= */}
-            {/* TITLE */}
-            {/* ================================================= */}
-
-            <Text style={styles.title}>
-              Reset Password
-            </Text>
-
-            <Text style={styles.email}>
-              {email}
-            </Text>
-
-            {/* ================================================= */}
-            {/* CARD */}
-            {/* ================================================= */}
-
-            <View style={styles.card}>
-              {/* ================================================= */}
-              {/* OTP */}
-              {/* ================================================= */}
-
-              <View style={styles.inputContainer}>
-                <View
-                  style={[
-                    styles.inputWrapper,
-                    errors.otp &&
-                      styles.inputError,
-                  ]}
-                >
-                  <Ionicons
-                    name="lock-closed-outline"
-                    size={21}
-                    color="#777777"
-                    style={styles.inputIcon}
-                  />
-
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Enter OTP"
-                    placeholderTextColor="#999999"
-                    value={otp}
-                    onChangeText={(text) => {
-                      setOtp(text);
-                      clearError("otp");
-                    }}
-                    keyboardType="number-pad"
-                    maxLength={6}
-                    editable={!isLoading}
-                  />
-                </View>
-
-                {errors.otp ? (
-                  <Text style={styles.errorText}>
-                    {errors.otp}
-                  </Text>
-                ) : null}
-              </View>
-
-              {/* ================================================= */}
-              {/* PASSWORD */}
-              {/* ================================================= */}
-
-              <View style={styles.inputContainer}>
-                <View
-                  style={[
-                    styles.inputWrapper,
-                    errors.password &&
-                      styles.inputError,
-                  ]}
-                >
-                  <Ionicons
-                    name="lock-closed-outline"
-                    size={21}
-                    color="#777777"
-                    style={styles.inputIcon}
-                  />
-
-                  <TextInput
-                    style={styles.input}
-                    placeholder="New Password"
-                    placeholderTextColor="#999999"
-                    value={password}
-                    onChangeText={(text) => {
-                      setPassword(text);
-                      clearError("password");
-                    }}
-                    secureTextEntry={
-                      obscurePassword
-                    }
-                    autoCapitalize="none"
-                    editable={!isLoading}
-                  />
-
-                  <TouchableOpacity
-                    style={styles.eyeButton}
-                    onPress={() =>
-                      setObscurePassword(
-                        (previous) =>
-                          !previous
-                      )
-                    }
-                    disabled={isLoading}
-                  >
-                    <Ionicons
-                      name={
-                        obscurePassword
-                          ? "eye-off-outline"
-                          : "eye-outline"
-                      }
-                      size={22}
-                      color="#777777"
-                    />
-                  </TouchableOpacity>
-                </View>
-
-                {errors.password ? (
-                  <Text style={styles.errorText}>
-                    {errors.password}
-                  </Text>
-                ) : null}
-              </View>
-
-              {/* ================================================= */}
-              {/* CONFIRM PASSWORD */}
-              {/* ================================================= */}
-
-              <View style={styles.inputContainer}>
-                <View
-                  style={[
-                    styles.inputWrapper,
-                    errors.confirmPassword &&
-                      styles.inputError,
-                  ]}
-                >
-                  <Ionicons
-                    name="lock-closed-outline"
-                    size={21}
-                    color="#777777"
-                    style={styles.inputIcon}
-                  />
-
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Confirm Password"
-                    placeholderTextColor="#999999"
-                    value={confirmPassword}
-                    onChangeText={(text) => {
-                      setConfirmPassword(text);
-                      clearError(
-                        "confirmPassword"
-                      );
-                    }}
-                    secureTextEntry={
-                      obscureConfirmPassword
-                    }
-                    autoCapitalize="none"
-                    editable={!isLoading}
-                  />
-
-                  <TouchableOpacity
-                    style={styles.eyeButton}
-                    onPress={() =>
-                      setObscureConfirmPassword(
-                        (previous) =>
-                          !previous
-                      )
-                    }
-                    disabled={isLoading}
-                  >
-                    <Ionicons
-                      name={
-                        obscureConfirmPassword
-                          ? "eye-off-outline"
-                          : "eye-outline"
-                      }
-                      size={22}
-                      color="#777777"
-                    />
-                  </TouchableOpacity>
-                </View>
-
-                {errors.confirmPassword ? (
-                  <Text style={styles.errorText}>
-                    {errors.confirmPassword}
-                  </Text>
-                ) : null}
-              </View>
-
-              {/* ================================================= */}
-              {/* RESET BUTTON */}
-              {/* ================================================= */}
-
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={resetPassword}
-                disabled={isLoading}
-                style={[
-                  styles.resetButtonWrapper,
-                  isLoading &&
-                    styles.disabledButton,
+            <View style={styles.content}>
+              {/* Icon */}
+              <LinearGradient
+                colors={[
+                  "#FF7A18",
+                  "#F5B83D",
                 ]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.iconContainer}
               >
-                <LinearGradient
-                  colors={[
-                    "#FF7A18",
-                    "#F5B83D",
-                  ]}
-                  start={{
-                    x: 0,
-                    y: 0,
-                  }}
-                  end={{
-                    x: 1,
-                    y: 0,
-                  }}
-                  style={styles.resetButton}
-                >
-                  {isLoading ? (
-                    <ActivityIndicator
-                      size="small"
-                      color="#FFFFFF"
+                <Ionicons
+                  name="lock-open-outline"
+                  size={42}
+                  color="#FFFFFF"
+                />
+              </LinearGradient>
+
+              {/* Title */}
+              <Text style={styles.title}>
+                Reset Password
+              </Text>
+
+              <Text style={styles.subtitle}>
+                Enter the OTP sent to your email and create a new password.
+              </Text>
+
+              <Text style={styles.email}>
+                {email}
+              </Text>
+
+              {/* Form card */}
+              <View style={styles.card}>
+                {/* OTP */}
+                <View style={styles.inputContainer}>
+                  <View
+                    style={[
+                      styles.inputWrapper,
+                      errors.otp && styles.inputError,
+                    ]}
+                  >
+                    <Ionicons
+                      name="lock-closed-outline"
+                      size={21}
+                      color="#777777"
+                      style={styles.inputIcon}
                     />
-                  ) : (
-                    <>
+
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Enter 6-digit OTP"
+                      placeholderTextColor="#999999"
+                      value={otp}
+                      onChangeText={(value) => {
+                        setOtp(
+                          value.replace(/[^0-9]/g, "").slice(0, 6)
+                        );
+                        clearError("otp");
+                      }}
+                      keyboardType="number-pad"
+                      maxLength={6}
+                      editable={!isLoading}
+                      returnKeyType="next"
+                    />
+                  </View>
+
+                  {!!errors.otp && (
+                    <Text style={styles.errorText}>
+                      {errors.otp}
+                    </Text>
+                  )}
+                </View>
+
+                {/* New password */}
+                <View style={styles.inputContainer}>
+                  <View
+                    style={[
+                      styles.inputWrapper,
+                      errors.password && styles.inputError,
+                    ]}
+                  >
+                    <Ionicons
+                      name="lock-closed-outline"
+                      size={21}
+                      color="#777777"
+                      style={styles.inputIcon}
+                    />
+
+                    <TextInput
+                      style={styles.input}
+                      placeholder="New Password"
+                      placeholderTextColor="#999999"
+                      value={password}
+                      onChangeText={(value) => {
+                        setPassword(value);
+                        clearError("password");
+                      }}
+                      secureTextEntry={obscurePassword}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      editable={!isLoading}
+                      returnKeyType="next"
+                    />
+
+                    <TouchableOpacity
+                      style={styles.eyeButton}
+                      onPress={() =>
+                        setObscurePassword((previous) => !previous)
+                      }
+                      disabled={isLoading}
+                    >
                       <Ionicons
-                        name="checkmark-circle-outline"
+                        name={
+                          obscurePassword
+                            ? "eye-off-outline"
+                            : "eye-outline"
+                        }
                         size={22}
+                        color="#777777"
+                      />
+                    </TouchableOpacity>
+                  </View>
+
+                  {!!errors.password && (
+                    <Text style={styles.errorText}>
+                      {errors.password}
+                    </Text>
+                  )}
+                </View>
+
+                {/* Confirm password */}
+                <View style={styles.inputContainer}>
+                  <View
+                    style={[
+                      styles.inputWrapper,
+                      errors.confirmPassword && styles.inputError,
+                    ]}
+                  >
+                    <Ionicons
+                      name="lock-closed-outline"
+                      size={21}
+                      color="#777777"
+                      style={styles.inputIcon}
+                    />
+
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Confirm Password"
+                      placeholderTextColor="#999999"
+                      value={confirmPassword}
+                      onChangeText={(value) => {
+                        setConfirmPassword(value);
+                        clearError("confirmPassword");
+                      }}
+                      secureTextEntry={obscureConfirmPassword}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      editable={!isLoading}
+                      returnKeyType="done"
+                      onSubmitEditing={resetPassword}
+                    />
+
+                    <TouchableOpacity
+                      style={styles.eyeButton}
+                      onPress={() =>
+                        setObscureConfirmPassword(
+                          (previous) => !previous
+                        )
+                      }
+                      disabled={isLoading}
+                    >
+                      <Ionicons
+                        name={
+                          obscureConfirmPassword
+                            ? "eye-off-outline"
+                            : "eye-outline"
+                        }
+                        size={22}
+                        color="#777777"
+                      />
+                    </TouchableOpacity>
+                  </View>
+
+                  {!!errors.confirmPassword && (
+                    <Text style={styles.errorText}>
+                      {errors.confirmPassword}
+                    </Text>
+                  )}
+                </View>
+
+                {/* Reset button */}
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={resetPassword}
+                  disabled={isLoading}
+                  style={[
+                    styles.resetButtonWrapper,
+                    isLoading && styles.disabledButton,
+                  ]}
+                >
+                  <LinearGradient
+                    colors={[
+                      "#FF7A18",
+                      "#F5B83D",
+                    ]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={styles.resetButton}
+                  >
+                    {isLoading ? (
+                      <ActivityIndicator
+                        size="small"
                         color="#FFFFFF"
                       />
+                    ) : (
+                      <>
+                        <Ionicons
+                          name="checkmark-circle-outline"
+                          size={22}
+                          color="#FFFFFF"
+                        />
 
-                      <Text style={styles.buttonText}>
-                        Reset Password
-                      </Text>
-                    </>
-                  )}
-                </LinearGradient>
-              </TouchableOpacity>
+                        <Text style={styles.buttonText}>
+                          Reset Password
+                        </Text>
+                      </>
+                    )}
+                  </LinearGradient>
+                </TouchableOpacity>
+
+                {/* Back to login */}
+                <TouchableOpacity
+                  onPress={() => router.replace("/Login_screen")}
+                  disabled={isLoading}
+                  style={styles.loginButton}
+                >
+                  <Text style={styles.loginButtonText}>
+                    Back to Login
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
     </LinearGradient>
   );
 };
 
-// ============================================================
-// STYLES
-// ============================================================
-
 const styles = StyleSheet.create({
   container: {
+    flex: 1,
+  },
+
+  safeArea: {
     flex: 1,
   },
 
@@ -630,7 +553,6 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,255,255,0.75)",
     justifyContent: "center",
     alignItems: "center",
-    marginTop: Platform.OS === "android" ? 10 : 25,
     marginBottom: 10,
   },
 
@@ -641,17 +563,12 @@ const styles = StyleSheet.create({
     paddingVertical: 20,
   },
 
-  // ============================================================
-  // ICON
-  // ============================================================
-
   iconContainer: {
     width: 90,
     height: 90,
     borderRadius: 28,
     justifyContent: "center",
     alignItems: "center",
-
     shadowColor: "#E86A17",
     shadowOffset: {
       width: 0,
@@ -662,10 +579,6 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
 
-  // ============================================================
-  // TITLE
-  // ============================================================
-
   title: {
     marginTop: 24,
     fontSize: 27,
@@ -674,31 +587,32 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
 
-  email: {
-    marginTop: 8,
+  subtitle: {
+    marginTop: 10,
+    maxWidth: 330,
     fontSize: 14,
+    lineHeight: 21,
     color: "#666666",
     textAlign: "center",
   },
 
-  // ============================================================
-  // CARD
-  // ============================================================
+  email: {
+    marginTop: 8,
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#E86A17",
+    textAlign: "center",
+  },
 
   card: {
     width: "100%",
     maxWidth: 500,
     marginTop: 32,
-
     backgroundColor: "rgba(255,255,255,0.82)",
-
     borderRadius: 24,
-
     padding: 24,
-
     borderWidth: 1,
     borderColor: "rgba(245,184,61,0.18)",
-
     shadowColor: "#000000",
     shadowOffset: {
       width: 0,
@@ -709,10 +623,6 @@ const styles = StyleSheet.create({
     elevation: 5,
   },
 
-  // ============================================================
-  // INPUT
-  // ============================================================
-
   inputContainer: {
     width: "100%",
     marginBottom: 16,
@@ -721,17 +631,12 @@ const styles = StyleSheet.create({
   inputWrapper: {
     width: "100%",
     minHeight: 56,
-
     flexDirection: "row",
     alignItems: "center",
-
     backgroundColor: "#FFFFFF",
-
     borderWidth: 1,
     borderColor: "#E6E6E6",
-
     borderRadius: 14,
-
     paddingHorizontal: 14,
   },
 
@@ -745,19 +650,15 @@ const styles = StyleSheet.create({
 
   input: {
     flex: 1,
-
     minHeight: 54,
-
     fontSize: 15,
     color: "#222222",
-
     paddingVertical: 0,
   },
 
   eyeButton: {
     width: 40,
     height: 50,
-
     justifyContent: "center",
     alignItems: "center",
   },
@@ -769,18 +670,11 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
 
-  // ============================================================
-  // RESET BUTTON
-  // ============================================================
-
   resetButtonWrapper: {
     width: "100%",
     marginTop: 8,
-
     borderRadius: 15,
-
     overflow: "hidden",
-
     shadowColor: "#E86A17",
     shadowOffset: {
       width: 0,
@@ -793,12 +687,9 @@ const styles = StyleSheet.create({
 
   resetButton: {
     height: 56,
-
     flexDirection: "row",
-
     alignItems: "center",
     justifyContent: "center",
-
     gap: 9,
   },
 
@@ -812,18 +703,23 @@ const styles = StyleSheet.create({
     opacity: 0.65,
   },
 
-  // ============================================================
-  // INVALID NAVIGATION
-  // ============================================================
+  loginButton: {
+    alignItems: "center",
+    marginTop: 20,
+    paddingVertical: 8,
+  },
+
+  loginButtonText: {
+    color: "#E86A17",
+    fontSize: 14,
+    fontWeight: "700",
+  },
 
   invalidContainer: {
     flex: 1,
-
     backgroundColor: "#FEF5EE",
-
     alignItems: "center",
     justifyContent: "center",
-
     padding: 30,
   },
 
@@ -837,18 +733,16 @@ const styles = StyleSheet.create({
   invalidText: {
     marginTop: 8,
     fontSize: 14,
+    lineHeight: 21,
     color: "#666666",
     textAlign: "center",
   },
 
   backButton: {
     marginTop: 25,
-
     paddingHorizontal: 25,
     paddingVertical: 13,
-
     borderRadius: 12,
-
     backgroundColor: "#F28C28",
   },
 

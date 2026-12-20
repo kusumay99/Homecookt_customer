@@ -16,6 +16,7 @@ import {
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Stack } from "expo-router";
+import Toast from "react-native-toast-message";
 
 // ============================================================
 // STORAGE
@@ -465,23 +466,26 @@ function RootNavigator() {
             ? "light-content"
             : "dark-content"
         }
-        backgroundColor={
-          colors.background
-        }
+        backgroundColor={colors.background}
       />
 
       <Stack
         screenOptions={{
           headerShown: false,
 
-          animation:
-            "slide_from_right",
+          animation: "slide_from_right",
 
           contentStyle: {
-            backgroundColor:
-              colors.background,
+            backgroundColor: colors.background,
           },
         }}
+      />
+
+      {/* Global Toast Messages */}
+      <Toast
+        position="top"
+        topOffset={55}
+        visibilityTime={2500}
       />
     </>
   );

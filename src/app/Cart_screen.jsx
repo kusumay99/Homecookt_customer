@@ -1,18 +1,21 @@
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router } from "expo-router";
+
 import {
   forwardRef,
   useCallback,
   useEffect,
   useImperativeHandle,
+  useRef,
   useState,
 } from "react";
+
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Image,
+  Modal,
   Platform,
   RefreshControl,
   StatusBar,
@@ -21,42 +24,33 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { useApp } from "./_layout";
 
-// IMPORTANT:
-// Change this import path if your AppContext file is in another folder.
+import { SafeAreaView } from "react-native-safe-area-context";
+import Toast from "react-native-toast-message";
+import { useApp } from "./_layout";
 
 const BASE_URL = "https://api.homecookt.com";
 
 const CartScreen = forwardRef((props, ref) => {
-  // ============================================================
-  // THEME
-  // ============================================================
-
-  const {
-    isDarkMode,
-    colors: contextColors,
-  } = useApp();
-
-  // ============================================================
-  // STATE
-  // ============================================================
+  const { isDarkMode } = useApp();
 
   const [cartItems, setCartItems] = useState([]);
   const [cartCount, setCartCount] = useState(0);
-
   const [grandTotal, setGrandTotal] = useState(0);
   const [deliveryFee, setDeliveryFee] = useState(0);
   const [finalTotal, setFinalTotal] = useState(0);
 
-  const [foodImageMap, setFoodImageMap] = useState({});
-
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [updatingId, setUpdatingId] = useState(null);
   const [removingId, setRemovingId] = useState(null);
   const [isClearing, setIsClearing] = useState(false);
+
+  const [confirmation, setConfirmation] = useState(null);
+  const [loadError, setLoadError] = useState(false);
+
+  const sessionHandled = useRef(false);
+  const requestId = useRef(0);
 
   // ============================================================
   // THEME COLORS
@@ -64,192 +58,215 @@ const CartScreen = forwardRef((props, ref) => {
 
   const colors = {
     background: isDarkMode ? "#121212" : "#F7F7F7",
-
     card: isDarkMode ? "#1E1E1E" : "#FFFFFF",
-
     foreground: isDarkMode ? "#FFFFFF" : "#222222",
-
     muted: isDarkMode ? "#AAAAAA" : "#777777",
-
     border: isDarkMode ? "#333333" : "#E5E5E5",
-
-    inputBackground: isDarkMode ? "#252525" : "#FFFFFF",
-
-    secondaryBackground: isDarkMode
-      ? "#252525"
-      : "#FFF2E8",
-
-    quantityBackground: isDarkMode
-      ? "#2A2A2A"
-      : "#FFFFFF",
-
+    secondaryBackground: isDarkMode ? "#252525" : "#FFF2E8",
+    quantityBackground: isDarkMode ? "#2A2A2A" : "#FFFFFF",
+    imagePlaceholder: isDarkMode ? "#333333" : "#EEEEEE",
     orange: "#FF7A00",
-
-    orangeDark: "#E86600",
-
     red: "#E53935",
-
-    green: "#2E7D32",
-
+    green: isDarkMode ? "#66BB6A" : "#2E7D32",
     white: "#FFFFFF",
-
-    imagePlaceholder: isDarkMode
-      ? "#333333"
-      : "#EEEEEE",
-
-    shadow: isDarkMode
-      ? "#000000"
-      : "#000000",
   };
 
   // ============================================================
-  // TOKEN
+  // TOAST MESSAGE
+  // ============================================================
+
+  const showToast = useCallback((type, title, message = "") => {
+    Toast.show({
+      type,
+      text1: title,
+      text2: message,
+      position: "top",
+      visibilityTime: 2500,
+      autoHide: true,
+      topOffset: 55,
+    });
+  }, []);
+
+  // ============================================================
+  // GET TOKEN
   // ============================================================
 
   const getToken = useCallback(async () => {
     try {
-      const keys = [
+      const values = await AsyncStorage.multiGet([
         "access_token",
         "accessToken",
         "token",
-      ];
+      ]);
 
-      const values = await AsyncStorage.multiGet(keys);
-
-      const token =
-        values.find(
-          ([key, value]) =>
-            key === "access_token" && value
-        )?.[1] ||
-        values.find(
-          ([key, value]) =>
-            key === "accessToken" && value
-        )?.[1] ||
-        values.find(
-          ([key, value]) =>
-            key === "token" && value
-        )?.[1] ||
-        null;
-
-      console.log(
-        "CART TOKEN =>",
-        token
-          ? "Token available"
-          : "No token found"
+      return (
+        values.find(([key, value]) => key === "access_token" && value)?.[1] ||
+        values.find(([key, value]) => key === "accessToken" && value)?.[1] ||
+        values.find(([key, value]) => key === "token" && value)?.[1] ||
+        null
       );
-
-      return token;
-    } catch (error) {
-      console.log(
-        "GET TOKEN ERROR:",
-        error
-      );
-
+    } catch {
       return null;
     }
   }, []);
 
   // ============================================================
-  // HEADERS
+  // HANDLE EXPIRED SESSION
   // ============================================================
 
-  const getHeaders = useCallback(async () => {
-    const token = await getToken();
+  const handleSessionExpired = useCallback(async () => {
+    if (sessionHandled.current) return;
 
-    return {
-      Accept: "application/json",
-      "Content-Type": "application/json",
+    sessionHandled.current = true;
+    requestId.current += 1;
 
-      ...(token
-        ? {
+    setCartItems([]);
+    setCartCount(0);
+    setGrandTotal(0);
+    setDeliveryFee(0);
+    setFinalTotal(0);
+    setConfirmation(null);
+
+    try {
+      await AsyncStorage.multiRemove([
+        "access_token",
+        "accessToken",
+        "token",
+        "refresh_token",
+        "refreshToken",
+        "user_id",
+        "userid",
+        "userId",
+        "email",
+        "name",
+        "image",
+        "user",
+        "profile",
+        "profile_completed",
+        "onboarding_step",
+      ]);
+    } catch {
+      // Continue to login even if storage cleanup fails.
+    }
+
+    showToast(
+      "error",
+      "Session Expired",
+      "Please login again to continue."
+    );
+
+    router.replace("/Login_screen");
+  }, [showToast]);
+
+  // ============================================================
+  // API REQUEST
+  // ============================================================
+
+  const cartRequest = useCallback(
+    async (path, options = {}) => {
+      const token = await getToken();
+
+      if (!token) {
+        await handleSessionExpired();
+        return null;
+      }
+
+      const response = await fetch(`${BASE_URL}${path}`, {
+        ...options,
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
-        }
-        : {}),
-    };
-  }, [getToken]);
+          ...options.headers,
+        },
+      });
 
-  // ============================================================
-  // NORMALIZE IMAGE
-  // ============================================================
-
-  const normalizeImageUrl = useCallback(
-    (image) => {
-      if (!image) {
-        return "";
+      if (response.status === 401) {
+        await handleSessionExpired();
+        return null;
       }
 
-      if (Array.isArray(image)) {
-        for (const item of image) {
-          const normalized =
-            normalizeImageUrl(item);
+      const responseText = await response.text();
 
-          if (normalized) {
-            return normalized;
-          }
-        }
+      let data = {};
 
-        return "";
+      try {
+        data = responseText ? JSON.parse(responseText) : {};
+      } catch {
+        data = {};
       }
 
-      if (typeof image === "object") {
-        return normalizeImageUrl(
-          image?.url ||
-          image?.uri ||
-          image?.image_url ||
-          image?.image ||
-          image?.src
-        );
+      if (!response.ok) {
+        const message =
+          typeof data?.detail === "string"
+            ? data.detail
+            : typeof data?.message === "string"
+            ? data.message
+            : `Request failed (${response.status}).`;
+
+        throw new Error(message);
       }
 
-      if (typeof image !== "string") {
-        return "";
-      }
-
-      const trimmed = image.trim();
-
-      if (!trimmed) {
-        return "";
-      }
-
-      if (
-        trimmed.startsWith("http://") ||
-        trimmed.startsWith("https://")
-      ) {
-        return trimmed;
-      }
-
-      if (trimmed.startsWith("/")) {
-        return `${BASE_URL}${trimmed}`;
-      }
-
-      return `${BASE_URL}/${trimmed}`;
+      return data;
     },
-    []
+    [getToken, handleSessionExpired]
   );
 
   // ============================================================
-  // EXTRACT FOOD IMAGE
+  // FOOD IMAGE
   // ============================================================
 
-  const extractFoodImage = useCallback(
-    (item) => {
-      if (!item) {
-        return "";
+  const normalizeImageUrl = useCallback((image) => {
+    if (!image) return "";
+
+    if (Array.isArray(image)) {
+      for (const item of image) {
+        const result = normalizeImageUrl(item);
+        if (result) return result;
       }
 
-      const possibleImages = [
+      return "";
+    }
+
+    if (typeof image === "object") {
+      return normalizeImageUrl(
+        image.url ||
+          image.uri ||
+          image.image_url ||
+          image.image ||
+          image.src
+      );
+    }
+
+    if (typeof image !== "string") return "";
+
+    const value = image.trim();
+
+    if (!value) return "";
+
+    if (
+      value.startsWith("https://") ||
+      value.startsWith("http://")
+    ) {
+      return value;
+    }
+
+    return `${BASE_URL}/${value.replace(/^\/+/, "")}`;
+  }, []);
+
+  const getImageUrl = useCallback(
+    (item) => {
+      const sources = [
         item?.food_photo,
         item?.food_image,
         item?.image,
         item?.image_url,
         item?.image_urls,
-
         item?.food?.food_photo,
         item?.food?.food_image,
         item?.food?.image,
         item?.food?.image_url,
         item?.food?.image_urls,
-
         item?.foodItem?.food_photo,
         item?.foodItem?.food_image,
         item?.foodItem?.image,
@@ -257,13 +274,9 @@ const CartScreen = forwardRef((props, ref) => {
         item?.foodItem?.image_urls,
       ];
 
-      for (const image of possibleImages) {
-        const normalized =
-          normalizeImageUrl(image);
-
-        if (normalized) {
-          return normalized;
-        }
+      for (const source of sources) {
+        const image = normalizeImageUrl(source);
+        if (image) return image;
       }
 
       return "";
@@ -272,466 +285,119 @@ const CartScreen = forwardRef((props, ref) => {
   );
 
   // ============================================================
-  // GET FOOD ID
-  // ============================================================
-
-  const getFoodId = useCallback(
-    (item) => {
-      if (!item) {
-        return null;
-      }
-
-      return (
-        item?.food_id ??
-        item?.foodId ??
-        item?.food?.food_id ??
-        item?.food?.id ??
-        item?.foodItem?.food_id ??
-        item?.foodItem?.id ??
-        item?.id ??
-        null
-      );
-    },
-    []
-  );
-
-  // ============================================================
-  // FETCH FOOD IMAGES
-  // ============================================================
-
-  const fetchFoodImages = useCallback(
-    async (items, token) => {
-      try {
-        if (
-          !Array.isArray(items) ||
-          items.length === 0
-        ) {
-          return;
-        }
-
-        const missingFoodIds = items
-          .filter(
-            (item) =>
-              !extractFoodImage(item)
-          )
-          .map((item) =>
-            getFoodId(item)
-          )
-          .filter(Boolean)
-          .map(String);
-
-        if (
-          missingFoodIds.length === 0
-        ) {
-          return;
-        }
-
-        console.log(
-          "FETCHING FOOD IMAGES FOR IDS:",
-          missingFoodIds
-        );
-
-        const response = await fetch(
-          `${BASE_URL}/api/v1/get/fooditems`,
-          {
-            method: "GET",
-
-            headers: {
-              Accept:
-                "application/json",
-
-              ...(token
-                ? {
-                  Authorization: `Bearer ${token}`,
-                }
-                : {}),
-            },
-          }
-        );
-
-        const responseText =
-          await response.text();
-
-        console.log(
-          "FOOD ITEMS IMAGE API STATUS:",
-          response.status
-        );
-
-        let data = {};
-
-        try {
-          data = responseText
-            ? JSON.parse(responseText)
-            : {};
-        } catch (error) {
-          console.log(
-            "FOOD ITEMS JSON ERROR:",
-            error
-          );
-
-          return;
-        }
-
-        if (!response.ok) {
-          console.log(
-            "FOOD ITEMS IMAGE API ERROR:",
-            responseText
-          );
-
-          return;
-        }
-
-        let foods = [];
-
-        if (Array.isArray(data)) {
-          foods = data;
-        } else if (
-          Array.isArray(data?.fooditems)
-        ) {
-          foods = data.fooditems;
-        } else if (
-          Array.isArray(data?.food_items)
-        ) {
-          foods = data.food_items;
-        } else if (
-          Array.isArray(data?.foods)
-        ) {
-          foods = data.foods;
-        } else if (
-          Array.isArray(data?.items)
-        ) {
-          foods = data.items;
-        } else if (
-          Array.isArray(data?.results)
-        ) {
-          foods = data.results;
-        } else if (
-          Array.isArray(data?.data)
-        ) {
-          foods = data.data;
-        }
-
-        console.log(
-          "FOOD ITEMS FOUND:",
-          foods.length
-        );
-
-        if (foods.length === 0) {
-          return;
-        }
-
-        const newImageMap = {};
-
-        foods.forEach((food) => {
-          const foodId =
-            food?.food_id ??
-            food?.foodId ??
-            food?.id ??
-            food?._id;
-
-          const image =
-            extractFoodImage(food);
-
-          if (
-            foodId !== undefined &&
-            foodId !== null &&
-            image
-          ) {
-            newImageMap[String(foodId)] =
-              image;
-          }
-        });
-
-        if (
-          Object.keys(newImageMap)
-            .length > 0
-        ) {
-          setFoodImageMap(
-            (previous) => ({
-              ...previous,
-              ...newImageMap,
-            })
-          );
-        }
-      } catch (error) {
-        console.log(
-          "FETCH FOOD IMAGES ERROR:",
-          error
-        );
-      }
-    },
-    [extractFoodImage, getFoodId]
-  );
-
-  // ============================================================
-  // GET IMAGE URL
-  // ============================================================
-
-  const getImageUrl = useCallback(
-    (item) => {
-      const directImage =
-        extractFoodImage(item);
-
-      if (directImage) {
-        return directImage;
-      }
-
-      const foodId =
-        getFoodId(item);
-
-      if (foodId !== null) {
-        const mappedImage =
-          foodImageMap[
-          String(foodId)
-          ];
-
-        if (mappedImage) {
-          return mappedImage;
-        }
-      }
-
-      return "";
-    },
-    [
-      extractFoodImage,
-      getFoodId,
-      foodImageMap,
-    ]
-  );
-
-  // ============================================================
   // FETCH CART
   // ============================================================
 
   const fetchCart = useCallback(
     async (showLoader = true) => {
+      const currentRequest = ++requestId.current;
+
       try {
-        if (showLoader) {
-          setIsLoading(true);
-        }
+        if (showLoader) setIsLoading(true);
 
-        const token =
-          await getToken();
+        setLoadError(false);
 
-        const headers = {
-          Accept:
-            "application/json",
-          "Content-Type":
-            "application/json",
+        const data = await cartRequest("/api/v1/cart");
 
-          ...(token
-            ? {
-              Authorization: `Bearer ${token}`,
-            }
-            : {}),
-        };
+        if (!data || currentRequest !== requestId.current) return;
 
-        const response =
-          await fetch(
-            `${BASE_URL}/api/v1/cart`,
-            {
-              method: "GET",
-              headers,
-            }
-          );
+        const items = Array.isArray(data?.items)
+          ? data.items
+          : Array.isArray(data)
+          ? data
+          : [];
 
-        const responseText =
-          await response.text();
-
-        console.log(
-          "GET CART STATUS:",
-          response.status
-        );
-
-        let data = {};
-
-        try {
-          data = responseText
-            ? JSON.parse(responseText)
-            : {};
-        } catch (error) {
-          console.log(
-            "CART JSON PARSE ERROR:",
-            error
-          );
-        }
-
-        if (response.ok) {
-          const items =
-            Array.isArray(
-              data?.items
+        const subtotal = Number(
+          data?.cart_summary?.subtotal ??
+            data?.subtotal ??
+            data?.cart_summary?.grand_total ??
+            data?.grand_total ??
+            items.reduce(
+              (sum, item) =>
+                sum +
+                Number(
+                  item?.subtotal ??
+                    Number(item?.price || 0) *
+                      Number(item?.quantity || 1)
+                ),
+              0
             )
-              ? data.items
-              : Array.isArray(data)
-                ? data
-                : [];
-
-          const subtotal =
-            Number(
-              data?.cart_summary
-                ?.grand_total ??
-              data?.grand_total ??
-              data?.subtotal ??
-              0
-            );
-
-          const apiDeliveryFee =
-            Number(
-              data?.kitchen
-                ?.delivery_fee ??
-              data?.delivery_fee ??
-              0
-            );
-
-          const totalWithDelivery =
-            subtotal +
-            apiDeliveryFee;
-
-          setCartItems(items);
-          setGrandTotal(subtotal);
-          setDeliveryFee(
-            apiDeliveryFee
-          );
-          setFinalTotal(
-            totalWithDelivery
-          );
-
-          await fetchFoodImages(
-            items,
-            token
-          );
-        } else if (
-          response.status === 401
-        ) {
-          setCartItems([]);
-          setCartCount(0);
-          setGrandTotal(0);
-          setDeliveryFee(0);
-          setFinalTotal(0);
-
-          Alert.alert(
-            "Session Expired",
-            "Please login again to view your cart.",
-            [
-              {
-                text: "OK",
-                onPress: () =>
-                  router.replace(
-                    "/Login_screen"
-                  ),
-              },
-            ]
-          );
-        } else {
-          Alert.alert(
-            "Cart Error",
-            data?.detail ||
-            data?.message ||
-            `Failed to load cart (${response.status})`
-          );
-        }
-      } catch (error) {
-        console.log(
-          "GET CART ERROR:",
-          error
         );
 
-        Alert.alert(
-          "Connection Error",
-          "Unable to connect to the server. Please check your internet connection."
+        const fee = Number(
+          data?.kitchen?.delivery_fee ??
+            data?.cart_summary?.delivery_fee ??
+            data?.delivery_fee ??
+            0
+        );
+
+        const apiTotal =
+          data?.cart_summary?.grand_total ??
+          data?.grand_total;
+
+        setCartItems(items);
+        setGrandTotal(Number.isFinite(subtotal) ? subtotal : 0);
+        setDeliveryFee(Number.isFinite(fee) ? fee : 0);
+
+        setFinalTotal(
+          apiTotal !== undefined && apiTotal !== null
+            ? Number(apiTotal) || 0
+            : (Number(subtotal) || 0) + (Number(fee) || 0)
+        );
+
+        setCartCount(
+          items.reduce(
+            (count, item) => count + Number(item?.quantity || 1),
+            0
+          )
+        );
+      } catch (error) {
+        if (currentRequest !== requestId.current) return;
+
+        setLoadError(true);
+
+        showToast(
+          "error",
+          "Cart Error",
+          error?.message || "Unable to load cart."
         );
       } finally {
-        if (showLoader) {
-          setIsLoading(false);
-        }
+        if (showLoader) setIsLoading(false);
       }
     },
-    [
-      getToken,
-      fetchFoodImages,
-    ]
+    [cartRequest, showToast]
   );
 
   // ============================================================
   // FETCH CART COUNT
   // ============================================================
 
-  const fetchCartCount =
-    useCallback(async () => {
-      try {
-        const headers =
-          await getHeaders();
+  const fetchCartCount = useCallback(async () => {
+    try {
+      const data = await cartRequest("/api/v1/cart/count");
 
-        const response =
-          await fetch(
-            `${BASE_URL}/api/v1/cart/count`,
-            {
-              method: "GET",
-              headers,
-            }
-          );
-
-        const responseText =
-          await response.text();
-
-        let data = {};
-
-        try {
-          data = responseText
-            ? JSON.parse(responseText)
-            : {};
-        } catch (error) {
-          console.log(
-            "COUNT JSON PARSE ERROR:",
-            error
-          );
-        }
-
-        if (response.ok) {
-          const count =
-            Number(
-              data?.count ?? 0
-            );
-
-          setCartCount(count);
-        }
-      } catch (error) {
-        console.log(
-          "CART COUNT ERROR:",
-          error
-        );
+      if (data) {
+        setCartCount(Number(data?.count ?? 0));
       }
-    }, [getHeaders]);
+    } catch {
+      // The cart can still be displayed if the count API fails.
+    }
+  }, [cartRequest]);
 
   // ============================================================
   // REFRESH CART
   // ============================================================
 
-  const refreshCart =
-    useCallback(async () => {
-      setRefreshing(true);
+  const refreshCart = useCallback(async () => {
+    setRefreshing(true);
 
-      try {
-        await Promise.all([
-          fetchCart(false),
-          fetchCartCount(),
-        ]);
-      } catch (error) {
-        console.log(
-          "REFRESH CART ERROR:",
-          error
-        );
-      } finally {
-        setRefreshing(false);
-      }
-    }, [
-      fetchCart,
-      fetchCartCount,
-    ]);
-
-  // ============================================================
-  // EXPOSE REFRESH CART
-  // ============================================================
+    try {
+      await fetchCart(false);
+      await fetchCartCount();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [fetchCart, fetchCartCount]);
 
   useImperativeHandle(
     ref,
@@ -741,345 +407,180 @@ const CartScreen = forwardRef((props, ref) => {
     [refreshCart]
   );
 
-  // ============================================================
-  // INITIAL LOAD
-  // ============================================================
-
   useEffect(() => {
     fetchCart();
     fetchCartCount();
-  }, [
-    fetchCart,
-    fetchCartCount,
-  ]);
+  }, [fetchCart, fetchCartCount]);
 
   // ============================================================
   // CLEAR CART
   // ============================================================
 
   const clearCart = () => {
-    if (cartItems.length === 0) {
-      return;
-    }
+    if (cartItems.length === 0 || isClearing) return;
 
-    Alert.alert(
-      "Clear Cart",
-      "Are you sure you want to clear the cart?",
-      [
-        {
-          text: "Cancel",
-          style: "cancel",
-        },
-        {
-          text: "Clear",
-          style: "destructive",
-          onPress:
-            performClearCart,
-        },
-      ]
-    );
+    setConfirmation({
+      type: "clear",
+      title: "Clear Cart",
+      message: "Are you sure you want to remove all items?",
+      action: "Clear Cart",
+    });
   };
 
-  // ============================================================
-  // PERFORM CLEAR CART
-  // ============================================================
+  const performClearCart = async () => {
+    try {
+      setIsClearing(true);
 
-  const performClearCart =
-    async () => {
-      try {
-        setIsClearing(true);
+      const data = await cartRequest("/api/v1/cart", {
+        method: "DELETE",
+      });
 
-        const headers =
-          await getHeaders();
+      if (!data) return;
 
-        const response =
-          await fetch(
-            `${BASE_URL}/api/v1/cart`,
-            {
-              method: "DELETE",
-              headers,
-            }
-          );
+      setCartItems([]);
+      setCartCount(0);
+      setGrandTotal(0);
+      setDeliveryFee(0);
+      setFinalTotal(0);
+      setLoadError(false);
 
-        const responseText =
-          await response.text();
-
-        let data = {};
-
-        try {
-          data = responseText
-            ? JSON.parse(responseText)
-            : {};
-        } catch (error) {
-          console.log(
-            "CLEAR CART JSON ERROR:",
-            error
-          );
-        }
-
-        if (response.ok) {
-          setCartItems([]);
-          setCartCount(0);
-          setGrandTotal(0);
-          setDeliveryFee(0);
-          setFinalTotal(0);
-
-          Alert.alert(
-            "Success",
-            "Cart cleared successfully"
-          );
-        } else if (
-          response.status === 401
-        ) {
-          router.replace(
-            "/Login_screen"
-          );
-        } else {
-          Alert.alert(
-            "Error",
-            data?.detail ||
-            data?.message ||
-            `Failed to clear cart (${response.status})`
-          );
-        }
-      } catch (error) {
-        console.log(
-          "CLEAR CART ERROR:",
-          error
-        );
-
-        Alert.alert(
-          "Error",
-          error?.message ||
-          "Unable to clear cart."
-        );
-      } finally {
-        setIsClearing(false);
-      }
-    };
+      showToast(
+        "success",
+        "Cart Cleared",
+        "All items removed successfully."
+      );
+    } catch (error) {
+      showToast(
+        "error",
+        "Clear Cart Failed",
+        error?.message || "Unable to clear cart."
+      );
+    } finally {
+      setIsClearing(false);
+    }
+  };
 
   // ============================================================
   // REMOVE CART ITEM
   // ============================================================
 
-  const removeCartItem = (
-    cartId
-  ) => {
-    Alert.alert(
-      "Remove Item",
-      "Do you want to remove this item from your cart?",
-      [
-        {
-          text: "Cancel",
-          style: "cancel",
-        },
-        {
-          text: "Remove",
-          style: "destructive",
-          onPress: () =>
-            performRemoveCartItem(
-              cartId
-            ),
-        },
-      ]
-    );
+  const removeCartItem = (cartId) => {
+    if (cartId == null) {
+      showToast("error", "Error", "Cart item is unavailable.");
+      return;
+    }
+
+    setConfirmation({
+      type: "remove",
+      cartId,
+      title: "Remove Item",
+      message: "Do you want to remove this item from your cart?",
+      action: "Remove",
+    });
   };
 
-  const performRemoveCartItem =
-    async (cartId) => {
-      try {
-        setRemovingId(cartId);
+  const performRemoveCartItem = async (cartId) => {
+    try {
+      setRemovingId(cartId);
 
-        const headers =
-          await getHeaders();
+      const data = await cartRequest(`/api/v1/cart/${cartId}`, {
+        method: "DELETE",
+      });
 
-        const response =
-          await fetch(
-            `${BASE_URL}/api/v1/cart/${cartId}`,
-            {
-              method: "DELETE",
-              headers,
-            }
-          );
+      if (!data) return;
 
-        const responseText =
-          await response.text();
+      await fetchCart(false);
+      await fetchCartCount();
 
-        let data = {};
+      showToast(
+        "success",
+        "Item Removed",
+        "Item removed from your cart."
+      );
+    } catch (error) {
+      showToast(
+        "error",
+        "Remove Failed",
+        error?.message || "Unable to remove item."
+      );
+    } finally {
+      setRemovingId(null);
+    }
+  };
 
-        try {
-          data = responseText
-            ? JSON.parse(responseText)
-            : {};
-        } catch (error) {
-          console.log(
-            "REMOVE JSON ERROR:",
-            error
-          );
-        }
+  // ============================================================
+  // CONFIRM ACTION
+  // ============================================================
 
-        if (response.ok) {
-          await Promise.all([
-            fetchCart(false),
-            fetchCartCount(),
-          ]);
+  const confirmAction = () => {
+    const action = confirmation;
 
-          Alert.alert(
-            "Success",
-            "Item removed from cart"
-          );
-        } else if (
-          response.status === 401
-        ) {
-          Alert.alert(
-            "Session Expired",
-            "Please login again.",
-            [
-              {
-                text: "OK",
-                onPress: () =>
-                  router.replace(
-                    "/Login_screen"
-                  ),
-              },
-            ]
-          );
-        } else {
-          Alert.alert(
-            "Error",
-            data?.detail ||
-            data?.message ||
-            `Failed to remove item (${response.status})`
-          );
-        }
-      } catch (error) {
-        console.log(
-          "REMOVE CART ERROR:",
-          error
-        );
+    setConfirmation(null);
 
-        Alert.alert(
-          "Error",
-          error?.message ||
-          "Unable to remove item."
-        );
-      } finally {
-        setRemovingId(null);
-      }
-    };
+    if (!action) return;
+
+    if (action.type === "clear") {
+      performClearCart();
+    } else if (action.type === "remove") {
+      performRemoveCartItem(action.cartId);
+    }
+  };
 
   // ============================================================
   // UPDATE QUANTITY
   // ============================================================
 
-  const updateCartQuantity =
-    async (
-      cartId,
-      quantity
-    ) => {
-      if (quantity < 1) {
-        return;
-      }
+  const updateCartQuantity = async (cartId, quantity) => {
+    if (quantity < 1 || updatingId !== null) return;
 
-      try {
-        setUpdatingId(cartId);
+    if (cartId == null) {
+      showToast("error", "Error", "Cart item is unavailable.");
+      return;
+    }
 
-        const headers =
-          await getHeaders();
+    try {
+      setUpdatingId(cartId);
 
-        const response =
-          await fetch(
-            `${BASE_URL}/api/v1/cart/${cartId}`,
-            {
-              method: "PATCH",
-              headers,
-              body: JSON.stringify({
-                quantity,
-              }),
-            }
-          );
+      const data = await cartRequest(`/api/v1/cart/${cartId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ quantity }),
+      });
 
-        const responseText =
-          await response.text();
+      if (!data) return;
 
-        let data = {};
+      await fetchCart(false);
+      await fetchCartCount();
 
-        try {
-          data = responseText
-            ? JSON.parse(responseText)
-            : {};
-        } catch (error) {
-          console.log(
-            "UPDATE JSON ERROR:",
-            error
-          );
-        }
-
-        if (response.ok) {
-          await Promise.all([
-            fetchCart(false),
-            fetchCartCount(),
-          ]);
-        } else if (
-          response.status === 401
-        ) {
-          Alert.alert(
-            "Session Expired",
-            "Please login again.",
-            [
-              {
-                text: "OK",
-                onPress: () =>
-                  router.replace(
-                    "/Login_screen"
-                  ),
-              },
-            ]
-          );
-        } else {
-          Alert.alert(
-            "Error",
-            data?.detail ||
-            data?.message ||
-            `Failed to update cart (${response.status})`
-          );
-        }
-      } catch (error) {
-        console.log(
-          "UPDATE CART ERROR:",
-          error
-        );
-
-        Alert.alert(
-          "Error",
-          error?.message ||
-          "Unable to update quantity."
-        );
-      } finally {
-        setUpdatingId(null);
-      }
-    };
+      showToast(
+        "success",
+        "Cart Updated",
+        "Quantity updated successfully."
+      );
+    } catch (error) {
+      showToast(
+        "error",
+        "Update Failed",
+        error?.message || "Unable to update quantity."
+      );
+    } finally {
+      setUpdatingId(null);
+    }
+  };
 
   // ============================================================
   // FORMAT PRICE
   // ============================================================
 
   const formatPrice = (value) => {
-    const number =
-      Number(value) || 0;
-
-    return `₹${number.toFixed(2)}`;
+    return `₹${(Number(value) || 0).toFixed(2)}`;
   };
 
   // ============================================================
   // RENDER FOOD IMAGE
   // ============================================================
 
-  const renderFoodImage = (
-    item
-  ) => {
-    const imageUrl =
-      getImageUrl(item);
+  const renderFoodImage = (item) => {
+    const imageUrl = getImageUrl(item);
 
     if (!imageUrl) {
       return (
@@ -1087,10 +588,7 @@ const CartScreen = forwardRef((props, ref) => {
           style={[
             styles.foodImage,
             styles.imagePlaceholder,
-            {
-              backgroundColor:
-                colors.imagePlaceholder,
-            },
+            { backgroundColor: colors.imagePlaceholder },
           ]}
         >
           <Ionicons
@@ -1104,19 +602,9 @@ const CartScreen = forwardRef((props, ref) => {
 
     return (
       <Image
-        source={{
-          uri: imageUrl,
-        }}
+        source={{ uri: imageUrl }}
         style={styles.foodImage}
         resizeMode="cover"
-        onError={(error) => {
-          console.log(
-            "CART IMAGE ERROR:",
-            imageUrl,
-            error?.nativeEvent
-              ?.error
-          );
-        }}
       />
     );
   };
@@ -1125,102 +613,72 @@ const CartScreen = forwardRef((props, ref) => {
   // CART ITEM
   // ============================================================
 
-  const renderCartItem = ({
-    item,
-  }) => {
-    const cartId =
-      item?.cart_id ??
-      item?.id;
+  const renderCartItem = ({ item }) => {
+    const cartId = item?.cart_id ?? item?.id;
+    const quantity = Number(item?.quantity) || 1;
+    const price = Number(item?.price) || 0;
 
-    const quantity =
-      Number(item?.quantity) || 1;
+    const itemTotal = Number(
+      item?.subtotal ?? price * quantity
+    );
 
-    const price =
-      Number(item?.price) || 0;
+    const isUpdating = updatingId === cartId;
+    const isRemoving = removingId === cartId;
 
-    const itemTotal =
-      Number(item?.subtotal) ||
-      price * quantity;
-
-    const isUpdating =
-      updatingId === cartId;
-
-    const isRemoving =
-      removingId === cartId;
+    const disabled =
+      updatingId !== null ||
+      removingId !== null ||
+      isClearing;
 
     return (
       <View
         style={[
           styles.cartCard,
           {
-            backgroundColor:
-              colors.card,
-
-            borderColor:
-              colors.border,
+            backgroundColor: colors.card,
+            borderColor: colors.border,
           },
         ]}
       >
         {renderFoodImage(item)}
 
-        <View
-          style={
-            styles.itemContent
-          }
-        >
+        <View style={styles.itemContent}>
           <Text
             style={[
               styles.foodName,
-              {
-                color:
-                  colors.foreground,
-              },
+              { color: colors.foreground },
             ]}
             numberOfLines={2}
           >
             {item?.food_name ||
               item?.name ||
+              item?.food?.food_name ||
               "Food Item"}
           </Text>
 
           <Text
             style={[
               styles.foodPrice,
-              {
-                color:
-                  colors.orange,
-              },
+              { color: colors.orange },
             ]}
           >
             {formatPrice(price)}
           </Text>
 
-          <View
-            style={
-              styles.quantityContainer
-            }
-          >
+          <View style={styles.quantityContainer}>
             <TouchableOpacity
               style={[
                 styles.quantityButton,
                 {
-                  backgroundColor:
-                    colors.quantityBackground,
-
-                  borderColor:
-                    colors.border,
+                  backgroundColor: colors.quantityBackground,
+                  borderColor: colors.border,
                 },
               ]}
-              disabled={
-                isUpdating ||
-                quantity <= 1
-              }
+              disabled={disabled || quantity <= 1}
               onPress={() =>
-                updateCartQuantity(
-                  cartId,
-                  quantity - 1
-                )
+                updateCartQuantity(cartId, quantity - 1)
               }
+              accessibilityLabel="Decrease quantity"
             >
               <Text
                 style={[
@@ -1240,21 +698,14 @@ const CartScreen = forwardRef((props, ref) => {
             {isUpdating ? (
               <ActivityIndicator
                 size="small"
-                style={
-                  styles.quantityLoader
-                }
-                color={
-                  colors.orange
-                }
+                color={colors.orange}
+                style={styles.quantityLoader}
               />
             ) : (
               <Text
                 style={[
                   styles.quantityText,
-                  {
-                    color:
-                      colors.foreground,
-                  },
+                  { color: colors.foreground },
                 ]}
               >
                 {quantity}
@@ -1265,28 +716,20 @@ const CartScreen = forwardRef((props, ref) => {
               style={[
                 styles.quantityButton,
                 {
-                  backgroundColor:
-                    colors.quantityBackground,
-
-                  borderColor:
-                    colors.border,
+                  backgroundColor: colors.quantityBackground,
+                  borderColor: colors.border,
                 },
               ]}
-              disabled={isUpdating}
+              disabled={disabled}
               onPress={() =>
-                updateCartQuantity(
-                  cartId,
-                  quantity + 1
-                )
+                updateCartQuantity(cartId, quantity + 1)
               }
+              accessibilityLabel="Increase quantity"
             >
               <Text
                 style={[
                   styles.quantityButtonText,
-                  {
-                    color:
-                      colors.foreground,
-                  },
+                  { color: colors.foreground },
                 ]}
               >
                 +
@@ -1295,34 +738,21 @@ const CartScreen = forwardRef((props, ref) => {
           </View>
         </View>
 
-        <View
-          style={styles.itemRight}
-        >
+        <View style={styles.itemRight}>
           <Text
             style={[
               styles.itemTotal,
-              {
-                color:
-                  colors.foreground,
-              },
+              { color: colors.foreground },
             ]}
           >
-            {formatPrice(
-              itemTotal
-            )}
+            {formatPrice(itemTotal)}
           </Text>
 
           <TouchableOpacity
-            style={
-              styles.deleteButton
-            }
-            disabled={isRemoving}
-            activeOpacity={0.7}
-            onPress={() =>
-              removeCartItem(
-                cartId
-              )
-            }
+            style={styles.deleteButton}
+            disabled={disabled}
+            onPress={() => removeCartItem(cartId)}
+            accessibilityLabel="Remove item"
           >
             {isRemoving ? (
               <ActivityIndicator
@@ -1331,8 +761,8 @@ const CartScreen = forwardRef((props, ref) => {
               />
             ) : (
               <Ionicons
-                name="trash"
-                size={22}
+                name="trash-outline"
+                size={23}
                 color={colors.red}
               />
             )}
@@ -1349,25 +779,16 @@ const CartScreen = forwardRef((props, ref) => {
   const renderEmptyCart = () => {
     if (isLoading) {
       return (
-        <View
-          style={
-            styles.centerContainer
-          }
-        >
+        <View style={styles.centerContainer}>
           <ActivityIndicator
             size="large"
-            color={
-              colors.orange
-            }
+            color={colors.orange}
           />
 
           <Text
             style={[
               styles.loadingText,
-              {
-                color:
-                  colors.muted,
-              },
+              { color: colors.muted },
             ]}
           >
             Loading cart...
@@ -1377,22 +798,15 @@ const CartScreen = forwardRef((props, ref) => {
     }
 
     return (
-      <View
-        style={
-          styles.emptyContainer
-        }
-      >
+      <View style={styles.emptyContainer}>
         <View
           style={[
             styles.emptyIconContainer,
-            {
-              backgroundColor:
-                colors.secondaryBackground,
-            },
+            { backgroundColor: colors.secondaryBackground },
           ]}
         >
           <Ionicons
-            name="cart-outline"
+            name={loadError ? "cloud-offline-outline" : "cart-outline"}
             size={48}
             color={colors.orange}
           />
@@ -1401,49 +815,38 @@ const CartScreen = forwardRef((props, ref) => {
         <Text
           style={[
             styles.emptyTitle,
-            {
-              color:
-                colors.foreground,
-            },
+            { color: colors.foreground },
           ]}
         >
-          Your cart is empty
+          {loadError ? "Unable to load cart" : "Your cart is empty"}
         </Text>
 
         <Text
           style={[
             styles.emptySubtitle,
-            {
-              color:
-                colors.muted,
-            },
+            { color: colors.muted },
           ]}
         >
-          Add some delicious food
-          to your cart
+          {loadError
+            ? "Please try again."
+            : "Add some delicious food to your cart."}
         </Text>
 
         <TouchableOpacity
           style={[
             styles.shopButton,
-            {
-              backgroundColor:
-                colors.orange,
-            },
+            { backgroundColor: colors.orange },
           ]}
-          activeOpacity={0.85}
           onPress={() => {
-            router.replace(
-              "/Main_navigation"
-            );
+            if (loadError) {
+              refreshCart();
+            } else {
+              router.replace("/Main_navigation");
+            }
           }}
         >
-          <Text
-            style={
-              styles.shopButtonText
-            }
-          >
-            Browse Food
+          <Text style={styles.shopButtonText}>
+            {loadError ? "Retry" : "Browse Food"}
           </Text>
         </TouchableOpacity>
       </View>
@@ -1451,39 +854,27 @@ const CartScreen = forwardRef((props, ref) => {
   };
 
   // ============================================================
-  // SUMMARY
+  // CART SUMMARY
   // ============================================================
 
   const renderSummary = () => {
-    if (cartItems.length === 0) {
-      return null;
-    }
+    if (cartItems.length === 0) return null;
 
     return (
       <View
         style={[
           styles.summaryContainer,
           {
-            backgroundColor:
-              colors.card,
-
-            borderTopColor:
-              colors.border,
+            backgroundColor: colors.card,
+            borderTopColor: colors.border,
           },
         ]}
       >
-        <View
-          style={
-            styles.summaryRow
-          }
-        >
+        <View style={styles.summaryRow}>
           <Text
             style={[
               styles.summaryLabel,
-              {
-                color:
-                  colors.muted,
-              },
+              { color: colors.muted },
             ]}
           >
             Subtotal
@@ -1492,30 +883,18 @@ const CartScreen = forwardRef((props, ref) => {
           <Text
             style={[
               styles.summaryValue,
-              {
-                color:
-                  colors.foreground,
-              },
+              { color: colors.foreground },
             ]}
           >
-            {formatPrice(
-              grandTotal
-            )}
+            {formatPrice(grandTotal)}
           </Text>
         </View>
 
-        <View
-          style={
-            styles.summaryRow
-          }
-        >
+        <View style={styles.summaryRow}>
           <Text
             style={[
               styles.summaryLabel,
-              {
-                color:
-                  colors.muted,
-              },
+              { color: colors.muted },
             ]}
           >
             Delivery
@@ -1534,34 +913,22 @@ const CartScreen = forwardRef((props, ref) => {
           >
             {deliveryFee === 0
               ? "FREE"
-              : formatPrice(
-                deliveryFee
-              )}
+              : formatPrice(deliveryFee)}
           </Text>
         </View>
 
         <View
           style={[
             styles.divider,
-            {
-              backgroundColor:
-                colors.border,
-            },
+            { backgroundColor: colors.border },
           ]}
         />
 
-        <View
-          style={
-            styles.summaryRow
-          }
-        >
+        <View style={styles.summaryRow}>
           <Text
             style={[
               styles.grandTotalLabel,
-              {
-                color:
-                  colors.foreground,
-              },
+              { color: colors.foreground },
             ]}
           >
             Grand Total
@@ -1570,38 +937,26 @@ const CartScreen = forwardRef((props, ref) => {
           <Text
             style={[
               styles.grandTotalValue,
-              {
-                color:
-                  colors.orange,
-              },
+              { color: colors.orange },
             ]}
           >
-            {formatPrice(
-              finalTotal
-            )}
+            {formatPrice(finalTotal)}
           </Text>
         </View>
 
         <TouchableOpacity
           style={[
             styles.checkoutButton,
-            {
-              backgroundColor:
-                colors.orange,
-            },
+            { backgroundColor: colors.orange },
           ]}
-          activeOpacity={0.85}
-          onPress={() => {
-            router.push(
-              "/Checkout_screen"
-            );
-          }}
+          disabled={
+            isClearing ||
+            updatingId !== null ||
+            removingId !== null
+          }
+          onPress={() => router.push("/Checkout_screen")}
         >
-          <Text
-            style={
-              styles.checkoutButtonText
-            }
-          >
+          <Text style={styles.checkoutButtonText}>
             Proceed to Checkout
           </Text>
 
@@ -1609,9 +964,7 @@ const CartScreen = forwardRef((props, ref) => {
             name="arrow-forward"
             size={21}
             color="#FFFFFF"
-            style={
-              styles.checkoutArrow
-            }
+            style={styles.checkoutArrow}
           />
         </TouchableOpacity>
       </View>
@@ -1619,62 +972,129 @@ const CartScreen = forwardRef((props, ref) => {
   };
 
   // ============================================================
-  // MAIN UI
+  // CUSTOM CONFIRMATION DIALOG
+  // ============================================================
+
+  const renderConfirmation = () => (
+    <Modal
+      visible={confirmation !== null}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setConfirmation(null)}
+    >
+      <View style={styles.modalOverlay}>
+        <View
+          style={[
+            styles.modalCard,
+            { backgroundColor: colors.card },
+          ]}
+        >
+          <View
+            style={[
+              styles.modalIcon,
+              { backgroundColor: colors.secondaryBackground },
+            ]}
+          >
+            <Ionicons
+              name="trash-outline"
+              size={28}
+              color={colors.red}
+            />
+          </View>
+
+          <Text
+            style={[
+              styles.modalTitle,
+              { color: colors.foreground },
+            ]}
+          >
+            {confirmation?.title}
+          </Text>
+
+          <Text
+            style={[
+              styles.modalMessage,
+              { color: colors.muted },
+            ]}
+          >
+            {confirmation?.message}
+          </Text>
+
+          <View style={styles.modalButtons}>
+            <TouchableOpacity
+              style={[
+                styles.modalButton,
+                {
+                  backgroundColor: colors.quantityBackground,
+                  borderColor: colors.border,
+                  borderWidth: 1,
+                },
+              ]}
+              onPress={() => setConfirmation(null)}
+            >
+              <Text
+                style={[
+                  styles.modalButtonText,
+                  { color: colors.foreground },
+                ]}
+              >
+                Cancel
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.modalButton,
+                { backgroundColor: colors.red },
+              ]}
+              onPress={confirmAction}
+            >
+              <Text
+                style={[
+                  styles.modalButtonText,
+                  { color: colors.white },
+                ]}
+              >
+                {confirmation?.action}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+
+  // ============================================================
+  // MAIN SCREEN
   // ============================================================
 
   return (
     <SafeAreaView
       style={[
         styles.safeArea,
-        {
-          backgroundColor:
-            colors.background,
-        },
+        { backgroundColor: colors.background },
       ]}
-      edges={[
-        "top",
-        "left",
-        "right",
-        "bottom",
-      ]}
+      edges={["top", "left", "right", "bottom"]}
     >
       <StatusBar
-        barStyle={
-          isDarkMode
-            ? "light-content"
-            : "dark-content"
-        }
-        backgroundColor={
-          colors.background
-        }
+        barStyle={isDarkMode ? "light-content" : "dark-content"}
+        backgroundColor={colors.background}
       />
-
-      {/* HEADER */}
 
       <View
         style={[
           styles.header,
           {
-            backgroundColor:
-              colors.background,
-
-            borderBottomColor:
-              colors.border,
+            backgroundColor: colors.background,
+            borderBottomColor: colors.border,
           },
         ]}
       >
-        <View
-          style={
-            styles.headerTitleContainer
-          }
-        >
+        <View style={styles.headerTitleContainer}>
           <Text
             style={[
               styles.headerTitle,
-              {
-                color:
-                  colors.foreground,
-              },
+              { color: colors.foreground },
             ]}
           >
             Cart
@@ -1684,17 +1104,10 @@ const CartScreen = forwardRef((props, ref) => {
             <View
               style={[
                 styles.countBadge,
-                {
-                  backgroundColor:
-                    colors.orange,
-                },
+                { backgroundColor: colors.orange },
               ]}
             >
-              <Text
-                style={
-                  styles.countBadgeText
-                }
-              >
+              <Text style={styles.countBadgeText}>
                 {cartCount}
               </Text>
             </View>
@@ -1703,12 +1116,14 @@ const CartScreen = forwardRef((props, ref) => {
 
         {cartItems.length > 0 && (
           <TouchableOpacity
-            style={
-              styles.clearButton
+            style={styles.clearButton}
+            disabled={
+              isClearing ||
+              updatingId !== null ||
+              removingId !== null
             }
-            disabled={isClearing}
-            activeOpacity={0.7}
             onPress={clearCart}
+            accessibilityLabel="Clear cart"
           >
             {isClearing ? (
               <ActivityIndicator
@@ -1717,7 +1132,7 @@ const CartScreen = forwardRef((props, ref) => {
               />
             ) : (
               <Ionicons
-                name="trash"
+                name="trash-outline"
                 size={23}
                 color={colors.red}
               />
@@ -1726,50 +1141,24 @@ const CartScreen = forwardRef((props, ref) => {
         )}
       </View>
 
-      {/* BODY */}
-
-      {cartItems.length === 0 &&
-        !isLoading ? (
+      {cartItems.length === 0 ? (
         renderEmptyCart()
       ) : (
-        <View
-          style={styles.body}
-        >
+        <View style={styles.body}>
           <FlatList
             data={cartItems}
-            keyExtractor={(
-              item,
-              index
-            ) =>
-              String(
-                item?.cart_id ??
-                item?.id ??
-                index
-              )
+            keyExtractor={(item, index) =>
+              String(item?.cart_id ?? item?.id ?? index)
             }
-            renderItem={
-              renderCartItem
-            }
-            contentContainerStyle={
-              styles.listContent
-            }
-            showsVerticalScrollIndicator={
-              false
-            }
+            renderItem={renderCartItem}
+            contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
             refreshControl={
               <RefreshControl
-                refreshing={
-                  refreshing
-                }
-                onRefresh={
-                  refreshCart
-                }
-                tintColor={
-                  colors.orange
-                }
-                colors={[
-                  colors.orange,
-                ]}
+                refreshing={refreshing}
+                onRefresh={refreshCart}
+                tintColor={colors.orange}
+                colors={[colors.orange]}
               />
             }
           />
@@ -1777,6 +1166,8 @@ const CartScreen = forwardRef((props, ref) => {
           {renderSummary()}
         </View>
       )}
+
+      {renderConfirmation()}
     </SafeAreaView>
   );
 });
@@ -1795,10 +1186,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent:
-      "space-between",
-    borderBottomWidth:
-      StyleSheet.hairlineWidth,
+    justifyContent: "space-between",
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
 
   headerTitleContainer: {
@@ -1828,8 +1217,8 @@ const styles = StyleSheet.create({
   },
 
   clearButton: {
-    width: 42,
-    height: 42,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1855,14 +1244,10 @@ const styles = StyleSheet.create({
     ...Platform.select({
       ios: {
         shadowColor: "#000000",
-        shadowOffset: {
-          width: 0,
-          height: 2,
-        },
+        shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.08,
         shadowRadius: 5,
       },
-
       android: {
         elevation: 2,
       },
@@ -1906,9 +1291,9 @@ const styles = StyleSheet.create({
   },
 
   quantityButton: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -1936,8 +1321,7 @@ const styles = StyleSheet.create({
     minWidth: 62,
     height: 88,
     alignItems: "flex-end",
-    justifyContent:
-      "space-between",
+    justifyContent: "space-between",
   },
 
   itemTotal: {
@@ -1946,8 +1330,8 @@ const styles = StyleSheet.create({
   },
 
   deleteButton: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1955,33 +1339,13 @@ const styles = StyleSheet.create({
   summaryContainer: {
     paddingHorizontal: 20,
     paddingTop: 18,
-    paddingBottom:
-      Platform.OS === "ios"
-        ? 12
-        : 18,
+    paddingBottom: Platform.OS === "ios" ? 12 : 18,
     borderTopWidth: 1,
-
-    ...Platform.select({
-      ios: {
-        shadowColor: "#000000",
-        shadowOffset: {
-          width: 0,
-          height: -3,
-        },
-        shadowOpacity: 0.08,
-        shadowRadius: 8,
-      },
-
-      android: {
-        elevation: 8,
-      },
-    }),
   },
 
   summaryRow: {
     flexDirection: "row",
-    justifyContent:
-      "space-between",
+    justifyContent: "space-between",
     alignItems: "center",
     marginBottom: 10,
   },
@@ -2082,6 +1446,65 @@ const styles = StyleSheet.create({
   shopButtonText: {
     color: "#FFFFFF",
     fontSize: 15,
+    fontWeight: "700",
+  },
+
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 24,
+  },
+
+  modalCard: {
+    width: "100%",
+    maxWidth: 380,
+    borderRadius: 20,
+    padding: 22,
+    alignItems: "center",
+  },
+
+  modalIcon: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 14,
+  },
+
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+
+  modalMessage: {
+    fontSize: 15,
+    lineHeight: 22,
+    textAlign: "center",
+    marginTop: 8,
+    marginBottom: 20,
+  },
+
+  modalButtons: {
+    flexDirection: "row",
+    gap: 10,
+    width: "100%",
+  },
+
+  modalButton: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
+  },
+
+  modalButtonText: {
+    fontSize: 14,
     fontWeight: "700",
   },
 });

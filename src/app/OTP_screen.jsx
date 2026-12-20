@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -17,6 +16,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import Toast from "react-native-toast-message";
 
 // ============================================================
 // API
@@ -40,6 +40,22 @@ const AppColors = {
   background2: "#FEF8F3",
   border: "#E5E7EB",
   error: "#DC2626",
+};
+
+// ============================================================
+// TOAST HELPER
+// ============================================================
+
+const showToast = (type, title, message, visibilityTime = 3000) => {
+  Toast.show({
+    type,
+    text1: title,
+    text2: message,
+    position: "top",
+    visibilityTime,
+    autoHide: true,
+    topOffset: 55,
+  });
 };
 
 // ============================================================
@@ -103,10 +119,6 @@ const OTPScreen = () => {
   const maskedValue = () => {
     const v = value || "";
 
-    // --------------------------------------------------------
-    // PHONE
-    // --------------------------------------------------------
-
     if (method === "phone") {
       if (v.length > 4) {
         return `${v.substring(0, v.length - 4)}****`;
@@ -114,10 +126,6 @@ const OTPScreen = () => {
 
       return "****";
     }
-
-    // --------------------------------------------------------
-    // EMAIL
-    // --------------------------------------------------------
 
     const at = v.indexOf("@");
 
@@ -145,10 +153,6 @@ const OTPScreen = () => {
   // ==========================================================
 
   const handleChange = (text, index) => {
-    // --------------------------------------------------------
-    // Keep numbers only
-    // --------------------------------------------------------
-
     const numericText = text.replace(/[^0-9]/g, "");
 
     // --------------------------------------------------------
@@ -200,10 +204,7 @@ const OTPScreen = () => {
     // MOVE TO NEXT BOX
     // --------------------------------------------------------
 
-    if (
-      numericText.length > 0 &&
-      index < 5
-    ) {
+    if (numericText.length > 0 && index < 5) {
       inputRefs.current[index + 1]?.focus();
     }
   };
@@ -309,45 +310,49 @@ const OTPScreen = () => {
 
   const verifyOTP = async () => {
     // --------------------------------------------------------
-    // Validate OTP
+    // VALIDATE OTP
     // --------------------------------------------------------
 
     if (!isFilled) {
-      Alert.alert(
+      showToast(
+        "error",
         "Enter OTP",
         "Please enter the complete 6-digit verification code."
       );
+
       return;
     }
 
     // --------------------------------------------------------
-    // Validate email
+    // VALIDATE EMAIL
     // --------------------------------------------------------
 
     if (!value.trim()) {
-      Alert.alert(
-        "Error",
+      showToast(
+        "error",
+        "Missing Email",
         "Email address is missing. Please go back and register again."
       );
+
       return;
     }
 
     // --------------------------------------------------------
-    // Validate password
-    //
-    // Your backend verification endpoint expects password.
+    // VALIDATE PASSWORD
     // --------------------------------------------------------
 
     if (!password) {
-      Alert.alert(
-        "Error",
+      showToast(
+        "error",
+        "Missing Password",
         "Registration password is missing. Please go back and register again."
       );
+
       return;
     }
 
     // --------------------------------------------------------
-    // Prevent duplicate request
+    // PREVENT DUPLICATE REQUEST
     // --------------------------------------------------------
 
     if (isLoading || isResending) {
@@ -357,11 +362,9 @@ const OTPScreen = () => {
     try {
       setIsLoading(true);
 
-      const cleanEmail =
-        value.trim().toLowerCase();
+      const cleanEmail = value.trim().toLowerCase();
 
-      const cleanOTP =
-        otp.join("").trim();
+      const cleanOTP = otp.join("").trim();
 
       // ------------------------------------------------------
       // REQUEST BODY
@@ -377,29 +380,16 @@ const OTPScreen = () => {
         "================================================"
       );
 
-      console.log(
-        "VERIFY OTP REQUEST"
-      );
+      console.log("VERIFY OTP REQUEST");
 
       console.log(
         "VERIFY OTP URL =>",
         `${BASE_URL}/api/v1/users/verify-otp`
       );
 
-      console.log(
-        "EMAIL =>",
-        cleanEmail
-      );
+      console.log("EMAIL =>", cleanEmail);
 
-      console.log(
-        "OTP =>",
-        cleanOTP
-      );
-
-      console.log(
-        "PASSWORD PROVIDED =>",
-        !!password
-      );
+      console.log("PASSWORD PROVIDED =>", !!password);
 
       console.log(
         "================================================"
@@ -409,8 +399,7 @@ const OTPScreen = () => {
       // ABORT CONTROLLER
       // ------------------------------------------------------
 
-      const controller =
-        new AbortController();
+      const controller = new AbortController();
 
       const timeoutId = setTimeout(() => {
         controller.abort();
@@ -425,19 +414,13 @@ const OTPScreen = () => {
             method: "POST",
 
             headers: {
-              "Content-Type":
-                "application/json",
-
-              Accept:
-                "application/json",
+              "Content-Type": "application/json",
+              Accept: "application/json",
             },
 
-            body: JSON.stringify(
-              requestBody
-            ),
+            body: JSON.stringify(requestBody),
 
-            signal:
-              controller.signal,
+            signal: controller.signal,
           }
         );
       } finally {
@@ -448,17 +431,11 @@ const OTPScreen = () => {
       // READ RESPONSE
       // ------------------------------------------------------
 
-      const responseText =
-        await response.text();
+      const responseText = await response.text();
 
       console.log(
         "VERIFY OTP STATUS =>",
         response.status
-      );
-
-      console.log(
-        "VERIFY OTP RESPONSE =>",
-        responseText
       );
 
       // ------------------------------------------------------
@@ -493,61 +470,30 @@ const OTPScreen = () => {
             .includes("success")
         )
       ) {
-        console.log(
-          "================================================"
-        );
+        console.log("OTP VERIFICATION SUCCESS");
 
-        console.log(
-          "OTP VERIFICATION SUCCESS"
-        );
+        console.log("ACCOUNT CREATED SUCCESSFULLY");
 
-        console.log(
-          "ACCOUNT CREATED SUCCESSFULLY"
-        );
-
-        console.log(
-          "NO REGISTRATION TOKEN WILL BE STORED"
-        );
-
-        console.log(
-          "NAVIGATING TO LOGIN SCREEN"
-        );
-
-        console.log(
-          "================================================"
-        );
+        console.log("NAVIGATING TO LOGIN SCREEN");
 
         // ----------------------------------------------------
-        // IMPORTANT:
-        //
-        // DO NOT STORE:
-        //
-        // access_token
-        // refresh_token
-        // user_id
-        // user session
-        //
-        // Registration should finish at Login screen.
+        // DO NOT STORE REGISTRATION TOKENS
         // ----------------------------------------------------
 
-        Alert.alert(
+        showToast(
+          "success",
           "Account Created",
           "Your account has been created successfully. Please login to continue.",
-          [
-            {
-              text: "OK",
-
-              onPress: () => {
-                router.replace(
-                  "/Login_screen"
-                );
-              },
-            },
-          ],
-          {
-            cancelable: false,
-          }
+          2500
         );
+
+        // ----------------------------------------------------
+        // NAVIGATE AFTER TOAST
+        // ----------------------------------------------------
+
+        setTimeout(() => {
+          router.replace("/Login_screen");
+        }, 2600);
 
         return;
       }
@@ -556,31 +502,26 @@ const OTPScreen = () => {
       // API ERROR
       // ======================================================
 
-      const errorMessage =
-        getErrorMessage(
-          data,
-          "The OTP is invalid or has expired. Please try again."
-        );
+      const errorMessage = getErrorMessage(
+        data,
+        "The OTP is invalid or has expired. Please try again."
+      );
 
-      Alert.alert(
+      showToast(
+        "error",
         "Verification Failed",
         errorMessage
       );
     } catch (error) {
-      console.log(
-        "VERIFY OTP ERROR =>",
-        error
-      );
+      console.log("VERIFY OTP ERROR =>", error);
 
       // ------------------------------------------------------
       // TIMEOUT
       // ------------------------------------------------------
 
-      if (
-        error?.name ===
-        "AbortError"
-      ) {
-        Alert.alert(
+      if (error?.name === "AbortError") {
+        showToast(
+          "error",
           "Request Timeout",
           "The server took too long to respond. Please try again."
         );
@@ -597,7 +538,8 @@ const OTPScreen = () => {
           ?.toLowerCase()
           .includes("network")
       ) {
-        Alert.alert(
+        showToast(
+          "error",
           "Network Error",
           "Please check your internet connection and try again."
         );
@@ -609,7 +551,8 @@ const OTPScreen = () => {
       // GENERAL ERROR
       // ------------------------------------------------------
 
-      Alert.alert(
+      showToast(
+        "error",
         "Error",
         error?.message ||
           "Unable to verify OTP. Please try again."
@@ -625,7 +568,7 @@ const OTPScreen = () => {
 
   const resendOTP = async () => {
     // --------------------------------------------------------
-    // Prevent duplicate resend
+    // PREVENT DUPLICATE RESEND
     // --------------------------------------------------------
 
     if (isResending || isLoading) {
@@ -633,12 +576,13 @@ const OTPScreen = () => {
     }
 
     // --------------------------------------------------------
-    // Validate email
+    // VALIDATE EMAIL
     // --------------------------------------------------------
 
     if (!value.trim()) {
-      Alert.alert(
-        "Error",
+      showToast(
+        "error",
+        "Missing Email",
         "Email address is missing."
       );
 
@@ -648,8 +592,7 @@ const OTPScreen = () => {
     try {
       setIsResending(true);
 
-      const cleanEmail =
-        value.trim().toLowerCase();
+      const cleanEmail = value.trim().toLowerCase();
 
       // ------------------------------------------------------
       // USERNAME
@@ -659,39 +602,22 @@ const OTPScreen = () => {
         usernameParam.trim() ||
         cleanEmail.split("@")[0];
 
-      console.log(
-        "================================================"
-      );
-
-      console.log(
-        "RESEND OTP REQUEST"
-      );
+      console.log("RESEND OTP REQUEST");
 
       console.log(
         "RESEND OTP URL =>",
         `${BASE_URL}/api/v1/users/send-otp`
       );
 
-      console.log(
-        "EMAIL =>",
-        cleanEmail
-      );
+      console.log("EMAIL =>", cleanEmail);
 
-      console.log(
-        "USERNAME =>",
-        username
-      );
-
-      console.log(
-        "================================================"
-      );
+      console.log("USERNAME =>", username);
 
       // ------------------------------------------------------
       // ABORT CONTROLLER
       // ------------------------------------------------------
 
-      const controller =
-        new AbortController();
+      const controller = new AbortController();
 
       const timeoutId = setTimeout(() => {
         controller.abort();
@@ -706,11 +632,8 @@ const OTPScreen = () => {
             method: "POST",
 
             headers: {
-              "Content-Type":
-                "application/json",
-
-              Accept:
-                "application/json",
+              "Content-Type": "application/json",
+              Accept: "application/json",
             },
 
             body: JSON.stringify({
@@ -718,8 +641,7 @@ const OTPScreen = () => {
               username: username,
             }),
 
-            signal:
-              controller.signal,
+            signal: controller.signal,
           }
         );
       } finally {
@@ -730,17 +652,11 @@ const OTPScreen = () => {
       // READ RESPONSE
       // ------------------------------------------------------
 
-      const responseText =
-        await response.text();
+      const responseText = await response.text();
 
       console.log(
         "RESEND OTP STATUS =>",
         response.status
-      );
-
-      console.log(
-        "RESEND OTP RESPONSE =>",
-        responseText
       );
 
       // ------------------------------------------------------
@@ -775,12 +691,10 @@ const OTPScreen = () => {
             .includes("sent")
         )
       ) {
-        console.log(
-          "NEW OTP SENT SUCCESSFULLY"
-        );
+        console.log("NEW OTP SENT SUCCESSFULLY");
 
         // ----------------------------------------------------
-        // Clear old OTP
+        // CLEAR OLD OTP
         // ----------------------------------------------------
 
         setOtp([
@@ -793,14 +707,15 @@ const OTPScreen = () => {
         ]);
 
         // ----------------------------------------------------
-        // Focus first OTP box
+        // FOCUS FIRST OTP BOX
         // ----------------------------------------------------
 
         setTimeout(() => {
           inputRefs.current[0]?.focus();
         }, 100);
 
-        Alert.alert(
+        showToast(
+          "success",
           "OTP Sent",
           `A new verification code has been sent to ${maskedValue()}.`
         );
@@ -812,31 +727,26 @@ const OTPScreen = () => {
       // RESEND ERROR
       // ======================================================
 
-      const errorMessage =
-        getErrorMessage(
-          data,
-          "Unable to resend OTP. Please try again."
-        );
+      const errorMessage = getErrorMessage(
+        data,
+        "Unable to resend OTP. Please try again."
+      );
 
-      Alert.alert(
+      showToast(
+        "error",
         "Resend Failed",
         errorMessage
       );
     } catch (error) {
-      console.log(
-        "RESEND OTP ERROR =>",
-        error
-      );
+      console.log("RESEND OTP ERROR =>", error);
 
       // ------------------------------------------------------
       // TIMEOUT
       // ------------------------------------------------------
 
-      if (
-        error?.name ===
-        "AbortError"
-      ) {
-        Alert.alert(
+      if (error?.name === "AbortError") {
+        showToast(
+          "error",
           "Request Timeout",
           "The server took too long to respond. Please try again."
         );
@@ -853,7 +763,8 @@ const OTPScreen = () => {
           ?.toLowerCase()
           .includes("network")
       ) {
-        Alert.alert(
+        showToast(
+          "error",
           "Network Error",
           "Please check your internet connection and try again."
         );
@@ -865,7 +776,8 @@ const OTPScreen = () => {
       // GENERAL ERROR
       // ------------------------------------------------------
 
-      Alert.alert(
+      showToast(
+        "error",
         "Error",
         error?.message ||
           "Unable to resend OTP. Please try again."
@@ -880,8 +792,7 @@ const OTPScreen = () => {
   // ==========================================================
 
   const renderOTPBox = (index) => {
-    const filled =
-      otp[index].length > 0;
+    const filled = otp[index].length > 0;
 
     return (
       <TextInput
@@ -906,14 +817,10 @@ const OTPScreen = () => {
         selectTextOnFocus
         autoCorrect={false}
         autoCapitalize="none"
-        editable={
-          !isLoading &&
-          !isResending
-        }
+        editable={!isLoading && !isResending}
         style={[
           styles.otpInput,
-          filled &&
-            styles.otpInputFilled,
+          filled && styles.otpInputFilled,
         ]}
         placeholder=""
       />
@@ -928,14 +835,10 @@ const OTPScreen = () => {
     <View style={styles.container}>
       <StatusBar
         barStyle="dark-content"
-        backgroundColor={
-          AppColors.background1
-        }
+        backgroundColor={AppColors.background1}
       />
 
-      {/* ======================================================
-          BACKGROUND
-      ====================================================== */}
+      {/* BACKGROUND */}
 
       <LinearGradient
         colors={[
@@ -950,19 +853,13 @@ const OTPScreen = () => {
           x: 1,
           y: 1,
         }}
-        style={
-          StyleSheet.absoluteFill
-        }
+        style={StyleSheet.absoluteFill}
       />
 
-      {/* ======================================================
-          KEYBOARD CONTAINER
-      ====================================================== */}
+      {/* KEYBOARD CONTAINER */}
 
       <KeyboardAvoidingView
-        style={
-          styles.keyboardContainer
-        }
+        style={styles.keyboardContainer}
         behavior={
           Platform.OS === "ios"
             ? "padding"
@@ -970,55 +867,32 @@ const OTPScreen = () => {
         }
       >
         <ScrollView
-          contentContainerStyle={
-            styles.scrollContent
-          }
+          contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={
-            false
-          }
+          showsVerticalScrollIndicator={false}
         >
-          {/* ==================================================
-              BACK BUTTON
-          ================================================== */}
+          {/* BACK BUTTON */}
 
-          <View
-            style={
-              styles.backButtonContainer
-            }
-          >
+          <View style={styles.backButtonContainer}>
             <TouchableOpacity
               activeOpacity={0.8}
-              disabled={
-                isLoading ||
-                isResending
-              }
+              disabled={isLoading || isResending}
               onPress={() => {
                 router.back();
               }}
-              style={
-                styles.backButton
-              }
+              style={styles.backButton}
             >
               <Ionicons
                 name="arrow-back"
                 size={20}
-                color={
-                  AppColors.foreground
-                }
+                color={AppColors.foreground}
               />
             </TouchableOpacity>
           </View>
 
-          {/* ==================================================
-              LOCK ICON
-          ================================================== */}
+          {/* LOCK ICON */}
 
-          <View
-            style={
-              styles.lockContainer
-            }
-          >
+          <View style={styles.lockContainer}>
             <LinearGradient
               colors={[
                 AppColors.orange,
@@ -1032,68 +906,41 @@ const OTPScreen = () => {
                 x: 1,
                 y: 1,
               }}
-              style={
-                styles.lockGradient
-              }
+              style={styles.lockGradient}
             >
-              <Text
-                style={
-                  styles.lockEmoji
-                }
-              >
+              <Text style={styles.lockEmoji}>
                 🔐
               </Text>
             </LinearGradient>
           </View>
 
-          {/* ==================================================
-              TITLE
-          ================================================== */}
+          {/* TITLE */}
 
-          <Text
-            style={styles.title}
-          >
+          <Text style={styles.title}>
             Verify Your{" "}
-            {method === "phone"
-              ? "Phone"
-              : "Email"}
+            {method === "phone" ? "Phone" : "Email"}
           </Text>
 
-          {/* ==================================================
-              SUBTITLE
-          ================================================== */}
+          {/* SUBTITLE */}
 
-          <Text
-            style={styles.subtitle}
-          >
+          <Text style={styles.subtitle}>
             Enter the 6-digit code sent
             {"\n"}
             to {maskedValue()}
           </Text>
 
-          {/* ==================================================
-              OTP CARD
-          ================================================== */}
+          {/* OTP CARD */}
 
-          <View
-            style={styles.otpCard}
-          >
-            {/* =================================================
-                OTP INPUTS
-            ================================================= */}
+          <View style={styles.otpCard}>
+            {/* OTP INPUTS */}
 
-            <View
-              style={styles.otpRow}
-            >
-              {otp.map(
-                (_, index) =>
-                  renderOTPBox(index)
+            <View style={styles.otpRow}>
+              {otp.map((_, index) =>
+                renderOTPBox(index)
               )}
             </View>
 
-            {/* =================================================
-                VERIFY BUTTON
-            ================================================= */}
+            {/* VERIFY BUTTON */}
 
             <TouchableOpacity
               activeOpacity={0.85}
@@ -1102,12 +949,8 @@ const OTPScreen = () => {
                 isResending ||
                 !isFilled
               }
-              onPress={
-                verifyOTP
-              }
-              style={
-                styles.buttonWrapper
-              }
+              onPress={verifyOTP}
+              style={styles.buttonWrapper}
             >
               <LinearGradient
                 colors={[
@@ -1131,79 +974,43 @@ const OTPScreen = () => {
                 ]}
               >
                 {isLoading ? (
-                  <View
-                    style={
-                      styles.loadingContainer
-                    }
-                  >
+                  <View style={styles.loadingContainer}>
                     <ActivityIndicator
                       size="small"
-                      color={
-                        AppColors.white
-                      }
+                      color={AppColors.white}
                     />
 
-                    <Text
-                      style={
-                        styles.buttonText
-                      }
-                    >
+                    <Text style={styles.buttonText}>
                       Verifying...
                     </Text>
                   </View>
                 ) : (
-                  <Text
-                    style={
-                      styles.buttonText
-                    }
-                  >
+                  <Text style={styles.buttonText}>
                     Verify & Continue
                   </Text>
                 )}
               </LinearGradient>
             </TouchableOpacity>
 
-            {/* =================================================
-                RESEND OTP
-            ================================================= */}
+            {/* RESEND OTP */}
 
-            <View
-              style={
-                styles.resendRow
-              }
-            >
-              <Text
-                style={
-                  styles.resendText
-                }
-              >
-                Didn't receive the
-                code?{" "}
+            <View style={styles.resendRow}>
+              <Text style={styles.resendText}>
+                Didn't receive the code?{" "}
               </Text>
 
               <TouchableOpacity
                 activeOpacity={0.7}
-                disabled={
-                  isResending ||
-                  isLoading
-                }
-                onPress={
-                  resendOTP
-                }
+                disabled={isResending || isLoading}
+                onPress={resendOTP}
               >
                 {isResending ? (
                   <ActivityIndicator
                     size="small"
-                    color={
-                      AppColors.orange
-                    }
+                    color={AppColors.orange}
                   />
                 ) : (
-                  <Text
-                    style={
-                      styles.resendButton
-                    }
-                  >
+                  <Text style={styles.resendButton}>
                     Resend
                   </Text>
                 )}
@@ -1221,14 +1028,9 @@ const OTPScreen = () => {
 // ============================================================
 
 const styles = StyleSheet.create({
-  // ==========================================================
-  // CONTAINER
-  // ==========================================================
-
   container: {
     flex: 1,
-    backgroundColor:
-      AppColors.background1,
+    backgroundColor: AppColors.background1,
   },
 
   keyboardContainer: {
@@ -1243,10 +1045,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
 
-  // ==========================================================
-  // BACK BUTTON
-  // ==========================================================
-
   backButtonContainer: {
     alignSelf: "stretch",
   },
@@ -1254,31 +1052,19 @@ const styles = StyleSheet.create({
   backButton: {
     width: 44,
     height: 44,
-
-    backgroundColor:
-      AppColors.white,
-
+    backgroundColor: AppColors.white,
     borderRadius: 14,
-
     alignItems: "center",
     justifyContent: "center",
-
     shadowColor: "#000",
-
     shadowOffset: {
       width: 0,
       height: 3,
     },
-
     shadowOpacity: 0.06,
     shadowRadius: 8,
-
     elevation: 2,
   },
-
-  // ==========================================================
-  // LOCK ICON
-  // ==========================================================
 
   lockContainer: {
     alignItems: "center",
@@ -1288,23 +1074,16 @@ const styles = StyleSheet.create({
   lockGradient: {
     width: 80,
     height: 80,
-
     borderRadius: 24,
-
     alignItems: "center",
     justifyContent: "center",
-
-    shadowColor:
-      AppColors.orange,
-
+    shadowColor: AppColors.orange,
     shadowOffset: {
       width: 0,
       height: 8,
     },
-
     shadowOpacity: 0.35,
     shadowRadius: 20,
-
     elevation: 8,
   },
 
@@ -1312,155 +1091,81 @@ const styles = StyleSheet.create({
     fontSize: 38,
   },
 
-  // ==========================================================
-  // TITLE
-  // ==========================================================
-
   title: {
     marginTop: 24,
-
     textAlign: "center",
-
     fontSize: 24,
-
     fontWeight: "800",
-
-    color:
-      AppColors.foreground,
+    color: AppColors.foreground,
   },
-
-  // ==========================================================
-  // SUBTITLE
-  // ==========================================================
 
   subtitle: {
     marginTop: 8,
-
     textAlign: "center",
-
     fontSize: 14,
-
     lineHeight: 21,
-
-    color:
-      AppColors.mutedForeground,
+    color: AppColors.mutedForeground,
   },
-
-  // ==========================================================
-  // OTP CARD
-  // ==========================================================
 
   otpCard: {
     marginTop: 32,
-
     padding: 24,
-
-    backgroundColor:
-      "rgba(255,255,255,0.85)",
-
+    backgroundColor: "rgba(255,255,255,0.85)",
     borderRadius: 24,
-
     borderWidth: 1,
-
-    borderColor:
-      "rgba(255,255,255,0.8)",
-
+    borderColor: "rgba(255,255,255,0.8)",
     shadowColor: "#000",
-
     shadowOffset: {
       width: 0,
       height: 5,
     },
-
     shadowOpacity: 0.06,
-
     shadowRadius: 15,
-
     elevation: 3,
   },
 
-  // ==========================================================
-  // OTP ROW
-  // ==========================================================
-
   otpRow: {
     flexDirection: "row",
-
-    justifyContent:
-      "space-between",
-
+    justifyContent: "space-between",
     alignItems: "center",
   },
-
-  // ==========================================================
-  // OTP INPUT
-  // ==========================================================
 
   otpInput: {
     width: 43,
     height: 56,
-
     borderRadius: 14,
-
-    backgroundColor:
-      AppColors.muted,
-
+    backgroundColor: AppColors.muted,
     borderWidth: 1.5,
-
-    borderColor:
-      "transparent",
-
+    borderColor: "transparent",
     textAlign: "center",
-
     fontSize: 22,
-
     fontWeight: "700",
-
-    color:
-      AppColors.orange,
-
+    color: AppColors.orange,
     padding: 0,
   },
 
   otpInputFilled: {
-    backgroundColor:
-      AppColors.cream,
-
-    borderColor:
-      AppColors.orange,
+    backgroundColor: AppColors.cream,
+    borderColor: AppColors.orange,
   },
-
-  // ==========================================================
-  // VERIFY BUTTON
-  // ==========================================================
 
   buttonWrapper: {
     marginTop: 24,
-
     width: "100%",
   },
 
   verifyButton: {
     height: 52,
-
     borderRadius: 16,
-
     alignItems: "center",
-
     justifyContent: "center",
-
-    shadowColor:
-      AppColors.orange,
-
+    shadowColor: AppColors.orange,
     shadowOffset: {
       width: 0,
       height: 5,
     },
-
     shadowOpacity: 0.25,
-
     shadowRadius: 10,
-
     elevation: 4,
   },
 
@@ -1469,58 +1174,35 @@ const styles = StyleSheet.create({
   },
 
   buttonText: {
-    color:
-      AppColors.white,
-
+    color: AppColors.white,
     fontSize: 15,
-
     fontWeight: "700",
   },
 
-  // ==========================================================
-  // LOADING
-  // ==========================================================
-
   loadingContainer: {
     flexDirection: "row",
-
     alignItems: "center",
-
     justifyContent: "center",
-
     gap: 10,
   },
 
-  // ==========================================================
-  // RESEND
-  // ==========================================================
-
   resendRow: {
     marginTop: 16,
-
     flexDirection: "row",
-
     alignItems: "center",
-
     justifyContent: "center",
-
     minHeight: 24,
   },
 
   resendText: {
     fontSize: 13,
-
-    color:
-      AppColors.mutedForeground,
+    color: AppColors.mutedForeground,
   },
 
   resendButton: {
     fontSize: 13,
-
     fontWeight: "600",
-
-    color:
-      AppColors.orange,
+    color: AppColors.orange,
   },
 });
 

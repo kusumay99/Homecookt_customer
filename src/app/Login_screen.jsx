@@ -1,8 +1,8 @@
+
 import { useState } from "react";
 
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -20,6 +20,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
+import Toast from "react-native-toast-message";
 
 // ============================================================
 // API
@@ -34,17 +35,13 @@ const BASE_URL = "https://api.homecookt.com";
 const COLORS = {
   orange: "#FF7A00",
   gold: "#FFB703",
-
   background1: "#FEF0E6",
   background2: "#FEF8F3",
   background3: "#FEFBEE",
-
   foreground: "#111111",
   muted: "#777777",
-
   white: "#FFFFFF",
   border: "#E5E5E5",
-
   inputBackground: "rgba(255,255,255,0.85)",
 };
 
@@ -61,6 +58,23 @@ export default function LoginScreen() {
 
   const [emailError, setEmailError] = useState("");
   const [passwordError, setPasswordError] = useState("");
+
+  // ==========================================================
+  // SHOW TOAST ONLY
+  // ==========================================================
+
+  const showToast = (type, title, message, options = {}) => {
+    Toast.show({
+      type,
+      text1: title,
+      text2: message,
+      position: "top",
+      visibilityTime: 3000,
+      topOffset: 55,
+      autoHide: true,
+      ...options,
+    });
+  };
 
   // ==========================================================
   // EMAIL VALIDATION
@@ -137,21 +151,16 @@ export default function LoginScreen() {
 
       await AsyncStorage.multiSet([
         ["user", JSON.stringify(profile)],
-
         ["user_id", profileUserId],
         ["userid", profileUserId],
-
         ["name", profileName],
         ["email", profileEmail],
         ["image", profileImage],
-
         ["role", roleValue],
-
         [
           "profile_completed",
           profile?.profile_completed ? "true" : "false",
         ],
-
         [
           "onboarding_step",
           profile?.onboarding_step?.toString() || "",
@@ -189,10 +198,7 @@ export default function LoginScreen() {
         data = {};
       }
 
-      console.log(
-        "PROFILE STATUS:",
-        response.status
-      );
+      console.log("PROFILE STATUS:", response.status);
 
       if (!response.ok) {
         console.log(
@@ -239,12 +245,10 @@ export default function LoginScreen() {
         `${BASE_URL}/api/v1/users/login`,
         {
           method: "POST",
-
           headers: {
             "Content-Type": "application/json",
             Accept: "application/json",
           },
-
           body: JSON.stringify({
             email: cleanEmail,
             password: cleanPassword,
@@ -262,10 +266,7 @@ export default function LoginScreen() {
         data = {};
       }
 
-      console.log(
-        "LOGIN STATUS:",
-        response.status
-      );
+      console.log("LOGIN STATUS:", response.status);
 
       if (!response.ok) {
         const errorMessage =
@@ -273,7 +274,8 @@ export default function LoginScreen() {
           data?.message ||
           "Invalid email or password.";
 
-        Alert.alert(
+        showToast(
+          "error",
           "Login Failed",
           typeof errorMessage === "string"
             ? errorMessage
@@ -308,7 +310,8 @@ export default function LoginScreen() {
       // ======================================================
 
       if (!token) {
-        Alert.alert(
+        showToast(
+          "error",
           "Login Failed",
           "Login was successful, but no access token was returned by the server."
         );
@@ -322,24 +325,16 @@ export default function LoginScreen() {
 
       const storageData = [
         ["access_token", token],
-
         ["email", loggedInEmail],
-
         ["user_id", userId],
         ["userid", userId],
-
         ["role", ""],
-
         ["profile_completed", "false"],
-
         ["onboarding_step", ""],
       ];
 
       if (refreshToken) {
-        storageData.push([
-          "refresh_token",
-          refreshToken,
-        ]);
+        storageData.push(["refresh_token", refreshToken]);
       }
 
       await AsyncStorage.multiSet(storageData);
@@ -362,19 +357,15 @@ export default function LoginScreen() {
 
       if (!profile?.profile_completed) {
         setTimeout(() => {
-          Alert.alert(
+          showToast(
+            "info",
             "Create Your Profile",
-            "Your profile is incomplete. Please create your profile to continue.",
-            [
-              {
-                text: "Create Profile",
-                onPress: () => {
-                  router.push("/Update_profile_screen");
-                },
-              },
-            ],
+            "Your profile is incomplete. Tap this message to create your profile.",
             {
-              cancelable: false,
+              visibilityTime: 5000,
+              onPress: () => {
+                router.push("/Update_profile_screen");
+              },
             }
           );
         }, 700);
@@ -382,7 +373,8 @@ export default function LoginScreen() {
     } catch (error) {
       console.log("LOGIN ERROR:", error);
 
-      Alert.alert(
+      showToast(
+        "error",
         "Connection Error",
         "Unable to connect to the server. Please check your internet connection and try again."
       );
@@ -461,28 +453,19 @@ export default function LoginScreen() {
         <KeyboardAvoidingView
           style={styles.keyboardView}
           behavior={
-            Platform.OS === "ios"
-              ? "padding"
-              : undefined
+            Platform.OS === "ios" ? "padding" : undefined
           }
         >
           <ScrollView
-            contentContainerStyle={
-              styles.scrollContent
-            }
+            contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            {/* ==================================================
-                LOGO
-            ================================================== */}
+            {/* LOGO */}
 
             <View style={styles.logoSection}>
               <LinearGradient
-                colors={[
-                  COLORS.orange,
-                  COLORS.gold,
-                ]}
+                colors={[COLORS.orange, COLORS.gold]}
                 style={styles.logoOuter}
               >
                 <View style={styles.logoInner}>
@@ -503,14 +486,10 @@ export default function LoginScreen() {
               </Text>
             </View>
 
-            {/* ==================================================
-                FORM CARD
-            ================================================== */}
+            {/* FORM CARD */}
 
             <View style={styles.formCard}>
-              {/* ==================================================
-                  EMAIL
-              ================================================== */}
+              {/* EMAIL */}
 
               <View style={styles.inputContainer}>
                 <Text style={styles.label}>
@@ -520,26 +499,21 @@ export default function LoginScreen() {
                 <View
                   style={[
                     styles.inputWrapper,
-                    emailError &&
-                      styles.inputWrapperError,
+                    emailError && styles.inputWrapperError,
                   ]}
                 >
                   <Ionicons
                     name="mail-outline"
                     size={21}
                     color={
-                      emailError
-                        ? "#D32F2F"
-                        : COLORS.orange
+                      emailError ? "#D32F2F" : COLORS.orange
                     }
                     style={styles.inputIcon}
                   />
 
                   <TextInput
                     value={email}
-                    onChangeText={
-                      handleEmailChange
-                    }
+                    onChangeText={handleEmailChange}
                     placeholder="Enter your email"
                     placeholderTextColor="#999999"
                     keyboardType="email-address"
@@ -558,9 +532,7 @@ export default function LoginScreen() {
                 )}
               </View>
 
-              {/* ==================================================
-                  PASSWORD
-              ================================================== */}
+              {/* PASSWORD */}
 
               <View style={styles.inputContainer}>
                 <Text style={styles.label}>
@@ -570,26 +542,21 @@ export default function LoginScreen() {
                 <View
                   style={[
                     styles.inputWrapper,
-                    passwordError &&
-                      styles.inputWrapperError,
+                    passwordError && styles.inputWrapperError,
                   ]}
                 >
                   <Ionicons
                     name="lock-closed-outline"
                     size={21}
                     color={
-                      passwordError
-                        ? "#D32F2F"
-                        : COLORS.orange
+                      passwordError ? "#D32F2F" : COLORS.orange
                     }
                     style={styles.inputIcon}
                   />
 
                   <TextInput
                     value={password}
-                    onChangeText={
-                      handlePasswordChange
-                    }
+                    onChangeText={handlePasswordChange}
                     placeholder="Enter your password"
                     placeholderTextColor="#999999"
                     secureTextEntry={!showPassword}
@@ -597,18 +564,13 @@ export default function LoginScreen() {
                     autoCorrect={false}
                     editable={!loading}
                     returnKeyType="done"
-                    onSubmitEditing={
-                      loginUser
-                    }
+                    onSubmitEditing={loginUser}
                     style={styles.input}
                   />
 
                   <TouchableOpacity
                     onPress={() =>
-                      setShowPassword(
-                        (previous) =>
-                          !previous
-                      )
+                      setShowPassword((previous) => !previous)
                     }
                     disabled={loading}
                     style={styles.eyeButton}
@@ -633,9 +595,7 @@ export default function LoginScreen() {
                 )}
               </View>
 
-              {/* ==================================================
-                  FORGOT PASSWORD
-              ================================================== */}
+              {/* FORGOT PASSWORD */}
 
               <TouchableOpacity
                 onPress={handleForgotPassword}
@@ -648,9 +608,7 @@ export default function LoginScreen() {
                 </Text>
               </TouchableOpacity>
 
-              {/* ==================================================
-                  LOGIN BUTTON
-              ================================================== */}
+              {/* LOGIN BUTTON */}
 
               <TouchableOpacity
                 onPress={loginUser}
@@ -658,23 +616,13 @@ export default function LoginScreen() {
                 activeOpacity={0.85}
                 style={[
                   styles.loginButtonWrapper,
-                  loading &&
-                    styles.loginButtonDisabled,
+                  loading && styles.loginButtonDisabled,
                 ]}
               >
                 <LinearGradient
-                  colors={[
-                    COLORS.orange,
-                    COLORS.gold,
-                  ]}
-                  start={{
-                    x: 0,
-                    y: 0,
-                  }}
-                  end={{
-                    x: 1,
-                    y: 0,
-                  }}
+                  colors={[COLORS.orange, COLORS.gold]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
                   style={styles.loginButton}
                 >
                   {loading ? (
@@ -684,21 +632,13 @@ export default function LoginScreen() {
                         color={COLORS.white}
                       />
 
-                      <Text
-                        style={
-                          styles.loginButtonText
-                        }
-                      >
+                      <Text style={styles.loginButtonText}>
                         Logging In...
                       </Text>
                     </>
                   ) : (
                     <>
-                      <Text
-                        style={
-                          styles.loginButtonText
-                        }
-                      >
+                      <Text style={styles.loginButtonText}>
                         Login
                       </Text>
 
@@ -712,9 +652,7 @@ export default function LoginScreen() {
                 </LinearGradient>
               </TouchableOpacity>
 
-              {/* ==================================================
-                  REGISTER
-              ================================================== */}
+              {/* REGISTER */}
 
               <View style={styles.registerRow}>
                 <Text style={styles.registerText}>
@@ -726,20 +664,14 @@ export default function LoginScreen() {
                   disabled={loading}
                   activeOpacity={0.7}
                 >
-                  <Text
-                    style={
-                      styles.registerLink
-                    }
-                  >
+                  <Text style={styles.registerLink}>
                     Sign Up
                   </Text>
                 </TouchableOpacity>
               </View>
             </View>
 
-            {/* ==================================================
-                FOOTER
-            ================================================== */}
+            {/* FOOTER */}
 
             <View style={styles.footer}>
               <View style={styles.footerLine} />
@@ -784,10 +716,6 @@ const styles = StyleSheet.create({
     paddingBottom: 25,
   },
 
-  // ==========================================================
-  // LOGO
-  // ==========================================================
-
   logoSection: {
     alignItems: "center",
     marginBottom: 28,
@@ -800,7 +728,6 @@ const styles = StyleSheet.create({
     padding: 4,
     justifyContent: "center",
     alignItems: "center",
-
     shadowColor: "#000",
     shadowOffset: {
       width: 0,
@@ -841,19 +768,13 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
 
-  // ==========================================================
-  // FORM CARD
-  // ==========================================================
-
   formCard: {
     backgroundColor: "rgba(255,255,255,0.94)",
     borderRadius: 24,
     paddingHorizontal: 20,
     paddingVertical: 24,
-
     borderWidth: 1,
     borderColor: "rgba(229,229,229,0.8)",
-
     shadowColor: "#000",
     shadowOffset: {
       width: 0,
@@ -863,10 +784,6 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     elevation: 5,
   },
-
-  // ==========================================================
-  // INPUT
-  // ==========================================================
 
   inputContainer: {
     marginBottom: 18,
@@ -883,15 +800,10 @@ const styles = StyleSheet.create({
     height: 54,
     flexDirection: "row",
     alignItems: "center",
-
-    backgroundColor:
-      COLORS.inputBackground,
-
+    backgroundColor: COLORS.inputBackground,
     borderWidth: 1,
     borderColor: COLORS.border,
-
     borderRadius: 14,
-
     paddingHorizontal: 14,
   },
 
@@ -907,10 +819,8 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     height: "100%",
-
     fontSize: 15,
     color: COLORS.foreground,
-
     paddingVertical: 0,
   },
 
@@ -929,10 +839,6 @@ const styles = StyleSheet.create({
     marginLeft: 3,
   },
 
-  // ==========================================================
-  // FORGOT
-  // ==========================================================
-
   forgotButton: {
     alignSelf: "flex-end",
     marginTop: -2,
@@ -945,15 +851,10 @@ const styles = StyleSheet.create({
     color: COLORS.orange,
   },
 
-  // ==========================================================
-  // LOGIN BUTTON
-  // ==========================================================
-
   loginButtonWrapper: {
     width: "100%",
     borderRadius: 15,
     overflow: "hidden",
-
     shadowColor: COLORS.orange,
     shadowOffset: {
       width: 0,
@@ -970,11 +871,9 @@ const styles = StyleSheet.create({
 
   loginButton: {
     height: 55,
-
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-
     gap: 10,
   },
 
@@ -984,15 +883,10 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
 
-  // ==========================================================
-  // REGISTER
-  // ==========================================================
-
   registerRow: {
     flexDirection: "row",
     justifyContent: "center",
     alignItems: "center",
-
     marginTop: 23,
   },
 
@@ -1007,10 +901,6 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     marginLeft: 5,
   },
-
-  // ==========================================================
-  // FOOTER
-  // ==========================================================
 
   footer: {
     alignItems: "center",

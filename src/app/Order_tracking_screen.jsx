@@ -1,17 +1,21 @@
+
 import {
-    Alert,
-    Image,
-    Linking,
-    ScrollView,
-    StatusBar,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
+  Image,
+  Linking,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from "react-native";
 
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import Toast from "react-native-toast-message";
+
+import { useApp } from "./_layout";
 
 // ============================================================
 // API
@@ -38,6 +42,7 @@ const COLORS = {
   darkForeground: "#FFFFFF",
 
   mutedForeground: "#888888",
+  darkMutedForeground: "#AAAAAA",
 
   muted: "#EEEEEE",
   darkMuted: "#2A2A2A",
@@ -49,22 +54,106 @@ const COLORS = {
 };
 
 // ============================================================
+// TOAST HELPER
+// ============================================================
+
+const showToast = (type, title, message) => {
+  Toast.show({
+    type,
+    text1: title,
+    text2: message,
+    position: "top",
+    visibilityTime: 3000,
+    topOffset: 55,
+  });
+};
+
+// ============================================================
 // ORDER TRACKING SCREEN
 // ============================================================
 
-const OrderTrackingScreen = ({
-  route,
-  navigation,
-}) => {
+const OrderTrackingScreen = () => {
+  const router = useRouter();
+  const params = useLocalSearchParams();
+
   // ==========================================================
-  // GET ORDER FROM NAVIGATION
+  // GLOBAL THEME
   // ==========================================================
 
-  const order =
-    route?.params?.order ?? {};
+  const { isDarkMode } = useApp();
+  const isDark = Boolean(isDarkMode);
 
-  // Change this later to your global theme context.
-  const isDark = false;
+  const theme = {
+    background: isDark
+      ? COLORS.darkBackground
+      : COLORS.background,
+
+    card: isDark
+      ? COLORS.darkCard
+      : COLORS.card,
+
+    foreground: isDark
+      ? COLORS.darkForeground
+      : COLORS.foreground,
+
+    mutedForeground: isDark
+      ? COLORS.darkMutedForeground
+      : COLORS.mutedForeground,
+
+    muted: isDark
+      ? COLORS.darkMuted
+      : COLORS.muted,
+
+    border: isDark
+      ? COLORS.darkBorder
+      : COLORS.border,
+
+    cardBorder: isDark
+      ? "rgba(255,193,7,0.12)"
+      : "rgba(255,193,7,0.15)",
+  };
+
+  // ==========================================================
+  // GET ORDER FROM EXPO ROUTER
+  // ==========================================================
+
+  let order = {};
+
+  try {
+    if (typeof params?.order === "string") {
+      order = JSON.parse(params.order);
+    } else if (Array.isArray(params?.order)) {
+      order = JSON.parse(params.order[0] || "{}");
+    } else if (
+      params?.order &&
+      typeof params.order === "object"
+    ) {
+      order = params.order;
+    }
+
+    if (
+      !order ||
+      typeof order !== "object" ||
+      Array.isArray(order)
+    ) {
+      order = {};
+    }
+  } catch (error) {
+    console.log("Order parameter parsing error:", error);
+    order = {};
+  }
+
+  // ==========================================================
+  // BACK NAVIGATION
+  // ==========================================================
+
+  const goBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/Order_history_screen");
+    }
+  };
 
   // ==========================================================
   // STEPS
@@ -99,61 +188,64 @@ const OrderTrackingScreen = ({
 
   const getStatus = () => {
     return (
-      order?.status ??
       order?.order_status ??
+      order?.status ??
       "pending"
     );
   };
 
-  const status = String(
-    getStatus()
-  ).toLowerCase();
+  const status = String(getStatus()).toLowerCase();
 
   // ==========================================================
   // NORMALIZE STATUS
   // ==========================================================
 
-  const normalizeStatus = (
-    value
-  ) => {
+  const normalizeStatus = (value) => {
     return String(value)
+      .trim()
       .toLowerCase()
       .replace(/[\s-]+/g, "_");
   };
+
+  const normalizedStatus = normalizeStatus(status);
+
+  // ==========================================================
+  // CANCELLED STATUS
+  // ==========================================================
+
+  const isCancelled = [
+    "cancelled",
+    "canceled",
+    "rejected",
+  ].includes(normalizedStatus);
 
   // ==========================================================
   // CURRENT STEP
   // ==========================================================
 
   const getCurrentStep = () => {
-    // If backend already provides step, use it.
     if (
       order?.step !== undefined &&
       order?.step !== null
     ) {
-      const step =
-        Number(order.step);
+      const step = Number(order.step);
 
       if (
-        !Number.isNaN(step)
+        Number.isFinite(step) &&
+        Number.isInteger(step)
       ) {
         return Math.max(
           0,
-          Math.min(
-            step,
-            steps.length - 1
-          )
+          Math.min(step, steps.length - 1)
         );
       }
     }
 
-    const normalized =
-      normalizeStatus(status);
-
-    switch (normalized) {
+    switch (normalizedStatus) {
       case "pending":
       case "placed":
       case "order_placed":
+      case "waiting_kitchen_confirmation":
         return 0;
 
       case "confirmed":
@@ -168,6 +260,7 @@ const OrderTrackingScreen = ({
         return 3;
 
       case "delivered":
+      case "completed":
         return 4;
 
       default:
@@ -175,18 +268,16 @@ const OrderTrackingScreen = ({
     }
   };
 
-  const currentStep =
-    getCurrentStep();
+  const currentStep = getCurrentStep();
 
   // ==========================================================
   // STATUS DISPLAY
   // ==========================================================
 
   const getStatusTitle = () => {
-    switch (
-      normalizeStatus(status)
-    ) {
+    switch (normalizedStatus) {
       case "delivered":
+      case "completed":
         return "Delivered";
 
       case "out_for_delivery":
@@ -202,6 +293,14 @@ const OrderTrackingScreen = ({
       case "confirmed":
         return "Order Confirmed";
 
+      case "waiting_kitchen_confirmation":
+        return "Waiting for Confirmation";
+
+      case "cancelled":
+      case "canceled":
+      case "rejected":
+        return "Order Cancelled";
+
       default:
         return "Order Placed";
     }
@@ -212,10 +311,9 @@ const OrderTrackingScreen = ({
   // ==========================================================
 
   const getStatusEmoji = () => {
-    switch (
-      normalizeStatus(status)
-    ) {
+    switch (normalizedStatus) {
       case "delivered":
+      case "completed":
         return "🏠";
 
       case "out_for_delivery":
@@ -230,6 +328,11 @@ const OrderTrackingScreen = ({
 
       case "confirmed":
         return "📋";
+
+      case "cancelled":
+      case "canceled":
+      case "rejected":
+        return "❌";
 
       default:
         return "📋";
@@ -254,12 +357,14 @@ const OrderTrackingScreen = ({
   const chef =
     order?.chef ??
     order?.cook ??
+    order?.kitchen_owner ??
     {};
 
   const chefName =
     order?.chef_name ??
     chef?.name ??
     chef?.full_name ??
+    order?.cook_name ??
     "Home Chef";
 
   const chefImage =
@@ -274,34 +379,21 @@ const OrderTrackingScreen = ({
   // IMAGE URL
   // ==========================================================
 
-  const getImageUrl = (
-    image
-  ) => {
-    if (
-      !image ||
-      String(image).trim() === ""
-    ) {
+  const getImageUrl = (image) => {
+    if (!image || String(image).trim() === "") {
       return null;
     }
 
-    const imageString =
-      String(image).trim();
+    const imageString = String(image).trim();
 
     if (
-      imageString.startsWith(
-        "http://"
-      ) ||
-      imageString.startsWith(
-        "https://"
-      )
+      imageString.startsWith("http://") ||
+      imageString.startsWith("https://")
     ) {
       return imageString;
     }
 
-    return `${BASE_URL}/${imageString.replace(
-      /^\/+/,
-      ""
-    )}`;
+    return `${BASE_URL}/${imageString.replace(/^\/+/, "")}`;
   };
 
   // ==========================================================
@@ -320,8 +412,9 @@ const OrderTrackingScreen = ({
   // ==========================================================
 
   const callChef = async () => {
-    if (!chefPhone) {
-      Alert.alert(
+    if (!chefPhone || String(chefPhone).trim() === "") {
+      showToast(
+        "info",
         "Phone Number Unavailable",
         "The chef's phone number is not available."
       );
@@ -329,17 +422,15 @@ const OrderTrackingScreen = ({
       return;
     }
 
-    const phoneUrl =
-      `tel:${chefPhone}`;
+    const cleanedPhone = String(chefPhone).trim();
+    const phoneUrl = `tel:${cleanedPhone}`;
 
     try {
-      const supported =
-        await Linking.canOpenURL(
-          phoneUrl
-        );
+      const supported = await Linking.canOpenURL(phoneUrl);
 
       if (!supported) {
-        Alert.alert(
+        showToast(
+          "error",
           "Unable to Call",
           "Your device cannot make phone calls."
         );
@@ -347,16 +438,12 @@ const OrderTrackingScreen = ({
         return;
       }
 
-      await Linking.openURL(
-        phoneUrl
-      );
+      await Linking.openURL(phoneUrl);
     } catch (error) {
-      console.log(
-        "Call error:",
-        error
-      );
+      console.log("Call error:", error);
 
-      Alert.alert(
+      showToast(
+        "error",
         "Unable to Call",
         "Could not open the phone application."
       );
@@ -376,22 +463,19 @@ const OrderTrackingScreen = ({
   // ORDER ITEMS
   // ==========================================================
 
-  const items =
-    Array.isArray(order?.items)
-      ? order.items
-      : Array.isArray(
-          order?.order_items
-        )
-      ? order.order_items
-      : [];
+  const items = Array.isArray(order?.items)
+    ? order.items
+    : Array.isArray(order?.order_items)
+    ? order.order_items
+    : Array.isArray(order?.cart_items)
+    ? order.cart_items
+    : [];
 
   // ==========================================================
   // ITEM DISH
   // ==========================================================
 
-  const getDish = (
-    item
-  ) => {
+  const getDish = (item) => {
     return (
       item?.dish ??
       item?.food ??
@@ -404,11 +488,8 @@ const OrderTrackingScreen = ({
   // ITEM NAME
   // ==========================================================
 
-  const getItemName = (
-    item
-  ) => {
-    const dish =
-      getDish(item);
+  const getItemName = (item) => {
+    const dish = getDish(item);
 
     return (
       dish?.name ??
@@ -425,11 +506,8 @@ const OrderTrackingScreen = ({
   // ITEM IMAGE
   // ==========================================================
 
-  const getItemImage = (
-    item
-  ) => {
-    const dish =
-      getDish(item);
+  const getItemImage = (item) => {
+    const dish = getDish(item);
 
     return (
       item?.food_image ??
@@ -447,32 +525,24 @@ const OrderTrackingScreen = ({
   // ITEM QUANTITY
   // ==========================================================
 
-  const getQuantity = (
-    item
-  ) => {
-    const quantity =
-      Number(
-        item?.quantity ??
-          item?.qty ??
-          1
-      );
+  const getQuantity = (item) => {
+    const quantity = Number(
+      item?.quantity ??
+        item?.qty ??
+        1
+    );
 
-    return Number.isNaN(
-      quantity
-    )
-      ? 1
-      : quantity;
+    return Number.isFinite(quantity) && quantity > 0
+      ? quantity
+      : 1;
   };
 
   // ==========================================================
   // ITEM PRICE
   // ==========================================================
 
-  const getItemPrice = (
-    item
-  ) => {
-    const dish =
-      getDish(item);
+  const getItemPrice = (item) => {
+    const dish = getDish(item);
 
     const price =
       item?.food_price ??
@@ -480,14 +550,11 @@ const OrderTrackingScreen = ({
       dish?.price ??
       0;
 
-    const numericPrice =
-      Number(price);
+    const numericPrice = Number(price);
 
-    return Number.isNaN(
-      numericPrice
-    )
-      ? 0
-      : numericPrice;
+    return Number.isFinite(numericPrice)
+      ? numericPrice
+      : 0;
   };
 
   // ==========================================================
@@ -502,21 +569,34 @@ const OrderTrackingScreen = ({
       order?.amount ??
       0;
 
-    const numericTotal =
-      Number(total);
+    const numericTotal = Number(total);
 
-    if (
-      Number.isNaN(
-        numericTotal
-      )
-    ) {
+    if (!Number.isFinite(numericTotal)) {
       return "0.00";
     }
 
-    return numericTotal.toFixed(
-      2
-    );
+    return numericTotal.toFixed(2);
   };
+
+  // ==========================================================
+  // CURRENCY
+  // ==========================================================
+
+  const currency =
+    order?.currency ??
+    order?.currency_code ??
+    order?.payment_currency ??
+    "INR";
+
+  const currencySymbols = {
+    INR: "₹",
+    GBP: "£",
+    USD: "$",
+    EUR: "€",
+  };
+
+  const currencySymbol =
+    currencySymbols[String(currency).toUpperCase()] ?? "₹";
 
   // ==========================================================
   // RENDER
@@ -527,58 +607,35 @@ const OrderTrackingScreen = ({
       style={[
         styles.container,
         {
-          backgroundColor:
-            isDark
-              ? COLORS.darkBackground
-              : COLORS.background,
+          backgroundColor: theme.background,
         },
       ]}
     >
       <StatusBar
-        barStyle={
-          isDark
-            ? "light-content"
-            : "dark-content"
-        }
+        barStyle={isDark ? "light-content" : "dark-content"}
+        backgroundColor={theme.card}
       />
 
-      {/* ====================================================
-          HEADER
-      ==================================================== */}
+      {/* HEADER */}
 
       <View
         style={[
           styles.header,
           {
-            backgroundColor:
-              isDark
-                ? COLORS.darkCard
-                : COLORS.card,
-
-            borderBottomColor:
-              isDark
-                ? COLORS.darkBorder
-                : COLORS.border,
+            backgroundColor: theme.card,
+            borderBottomColor: theme.border,
           },
         ]}
       >
         <TouchableOpacity
           activeOpacity={0.7}
-          onPress={() =>
-            navigation.goBack()
-          }
-          style={
-            styles.headerButton
-          }
+          onPress={goBack}
+          style={styles.headerButton}
         >
           <Ionicons
             name="arrow-back"
             size={24}
-            color={
-              isDark
-                ? COLORS.darkForeground
-                : COLORS.foreground
-            }
+            color={theme.foreground}
           />
         </TouchableOpacity>
 
@@ -586,267 +643,137 @@ const OrderTrackingScreen = ({
           style={[
             styles.headerTitle,
             {
-              color: isDark
-                ? COLORS.darkForeground
-                : COLORS.foreground,
+              color: theme.foreground,
             },
           ]}
           numberOfLines={1}
         >
-          Order #
-          {orderId.toUpperCase()}
+          Order #{orderId.toUpperCase()}
         </Text>
 
-        <View
-          style={
-            styles.headerButton
-          }
-        />
+        <View style={styles.headerButton} />
       </View>
 
-      {/* ====================================================
-          CONTENT
-      ==================================================== */}
+      {/* CONTENT */}
 
       <ScrollView
-        showsVerticalScrollIndicator={
-          false
-        }
-        contentContainerStyle={
-          styles.content
-        }
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.content}
       >
-        {/* ==================================================
-            STATUS CARD
-        ================================================== */}
+        {/* STATUS CARD */}
 
         <LinearGradient
-          colors={[
-            COLORS.orange,
-            COLORS.gold,
-          ]}
-          start={{
-            x: 0,
-            y: 0,
-          }}
-          end={{
-            x: 1,
-            y: 1,
-          }}
-          style={
-            styles.statusCard
-          }
+          colors={[COLORS.orange, COLORS.gold]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.statusCard}
         >
-          <Text
-            style={
-              styles.statusEmoji
-            }
-          >
+          <Text style={styles.statusEmoji}>
             {getStatusEmoji()}
           </Text>
 
-          <Text
-            style={
-              styles.statusTitle
-            }
-          >
+          <Text style={styles.statusTitle}>
             {getStatusTitle()}
           </Text>
 
-          <Text
-            style={
-              styles.statusText
-            }
-          >
+          <Text style={styles.statusText}>
             {status
-              .replace(
-                /_/g,
-                " "
-              )
-              .replace(
-                /\b\w/g,
-                (letter) =>
-                  letter.toUpperCase()
+              .replace(/_/g, " ")
+              .replace(/\b\w/g, (letter) =>
+                letter.toUpperCase()
               )}
           </Text>
 
-          <Text
-            style={
-              styles.estimatedText
-            }
-          >
-            {normalizeStatus(
-              status
-            ) === "delivered"
+          <Text style={styles.estimatedText}>
+            {normalizedStatus === "delivered" ||
+            normalizedStatus === "completed"
               ? "Your order has been delivered!"
+              : isCancelled
+              ? "This order has been cancelled."
               : `Estimated: ${estimatedDelivery}`}
           </Text>
         </LinearGradient>
 
-        {/* ==================================================
-            PROGRESS STEPS
-        ================================================== */}
+        {/* PROGRESS STEPS */}
 
-        <View
-          style={[
-            styles.progressCard,
-            {
-              backgroundColor:
-                isDark
-                  ? COLORS.darkCard
-                  : COLORS.card,
-
-              borderColor:
-                isDark
-                  ? "rgba(255,193,7,0.12)"
-                  : "rgba(255,193,7,0.15)",
-            },
-          ]}
-        >
-          {steps.map(
-            (
-              step,
-              index
-            ) => {
-              const isCompleted =
-                index <=
-                currentStep;
-
-              const isActive =
-                index ===
-                currentStep;
+        {!isCancelled && (
+          <View
+            style={[
+              styles.progressCard,
+              {
+                backgroundColor: theme.card,
+                borderColor: theme.cardBorder,
+              },
+            ]}
+          >
+            {steps.map((step, index) => {
+              const isCompleted = index <= currentStep;
+              const isActive = index === currentStep;
 
               return (
-                <View
-                  key={
-                    step.label
-                  }
-                  style={
-                    styles.stepRow
-                  }
-                >
-                  {/* ----------------------------------------
-                      LEFT SIDE
-                  ---------------------------------------- */}
-
-                  <View
-                    style={
-                      styles.stepLeft
-                    }
-                  >
+                <View key={step.label} style={styles.stepRow}>
+                  <View style={styles.stepLeft}>
                     <View
                       style={[
                         styles.stepCircle,
                         {
-                          backgroundColor:
-                            isCompleted
-                              ? "transparent"
-                              : isDark
-                              ? COLORS.darkMuted
-                              : COLORS.muted,
+                          backgroundColor: isCompleted
+                            ? "transparent"
+                            : theme.muted,
                         },
-                        isActive &&
-                          styles.activeStepShadow,
+                        isActive && styles.activeStepShadow,
                       ]}
                     >
                       {isCompleted ? (
                         <LinearGradient
-                          colors={[
-                            COLORS.orange,
-                            COLORS.gold,
-                          ]}
-                          start={{
-                            x: 0,
-                            y: 0,
-                          }}
-                          end={{
-                            x: 1,
-                            y: 1,
-                          }}
-                          style={
-                            styles.completedCircle
-                          }
+                          colors={[COLORS.orange, COLORS.gold]}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 1, y: 1 }}
+                          style={styles.completedCircle}
                         >
-                          {index <
-                          currentStep ? (
+                          {index < currentStep ? (
                             <Ionicons
                               name="checkmark"
-                              size={
-                                20
-                              }
+                              size={20}
                               color="#FFFFFF"
                             />
                           ) : (
-                            <Text
-                              style={
-                                styles.stepEmoji
-                              }
-                            >
-                              {
-                                step.icon
-                              }
+                            <Text style={styles.stepEmoji}>
+                              {step.icon}
                             </Text>
                           )}
                         </LinearGradient>
                       ) : (
-                        <Text
-                          style={
-                            styles.stepEmoji
-                          }
-                        >
-                          {
-                            step.icon
-                          }
+                        <Text style={styles.stepEmoji}>
+                          {step.icon}
                         </Text>
                       )}
                     </View>
 
-                    {/* Connector */}
-
-                    {index <
-                      steps.length -
-                        1 && (
+                    {index < steps.length - 1 && (
                       <View
                         style={[
                           styles.connector,
                           {
                             backgroundColor:
-                              index <
-                              currentStep
+                              index < currentStep
                                 ? COLORS.orange
-                                : isDark
-                                ? COLORS.darkMuted
-                                : COLORS.muted,
+                                : theme.muted,
                           },
                         ]}
                       />
                     )}
                   </View>
 
-                  {/* ----------------------------------------
-                      LABEL
-                  ---------------------------------------- */}
-
-                  <View
-                    style={
-                      styles.stepLabelContainer
-                    }
-                  >
+                  <View style={styles.stepLabelContainer}>
                     <Text
                       style={[
                         styles.stepLabel,
                         {
-                          color:
-                            isCompleted
-                              ? isDark
-                                ? COLORS.darkForeground
-                                : COLORS.foreground
-                              : COLORS.mutedForeground,
-
-                          fontWeight:
-                            isActive
-                              ? "700"
-                              : "400",
+                          color: isCompleted
+                            ? theme.foreground
+                            : theme.mutedForeground,
+                          fontWeight: isActive ? "700" : "400",
                         },
                       ]}
                     >
@@ -854,55 +781,32 @@ const OrderTrackingScreen = ({
                     </Text>
 
                     {isActive && (
-                      <Text
-                        style={
-                          styles.currentText
-                        }
-                      >
+                      <Text style={styles.currentText}>
                         Current status
                       </Text>
                     )}
                   </View>
                 </View>
               );
-            }
-          )}
-        </View>
+            })}
+          </View>
+        )}
 
-        {/* ==================================================
-            CHEF INFORMATION
-        ================================================== */}
+        {/* CHEF INFORMATION */}
 
         <View
           style={[
             styles.chefCard,
             {
-              backgroundColor:
-                isDark
-                  ? COLORS.darkCard
-                  : COLORS.card,
-
-              borderColor:
-                isDark
-                  ? "rgba(255,193,7,0.12)"
-                  : "rgba(255,193,7,0.15)",
+              backgroundColor: theme.card,
+              borderColor: theme.cardBorder,
             },
           ]}
         >
-          {/* Chef image */}
-
-          {getImageUrl(
-            chefImage
-          ) ? (
+          {getImageUrl(chefImage) ? (
             <Image
-              source={{
-                uri: getImageUrl(
-                  chefImage
-                ),
-              }}
-              style={
-                styles.chefImage
-              }
+              source={{ uri: getImageUrl(chefImage) }}
+              style={styles.chefImage}
               resizeMode="cover"
             />
           ) : (
@@ -920,17 +824,12 @@ const OrderTrackingScreen = ({
             </View>
           )}
 
-          {/* Chef details */}
-
-          <View
-            style={
-              styles.chefDetails
-            }
-          >
+          <View style={styles.chefDetails}>
             <Text
-              style={
-                styles.chefSmallLabel
-              }
+              style={[
+                styles.chefSmallLabel,
+                { color: theme.mutedForeground },
+              ]}
             >
               Your Chef
             </Text>
@@ -938,11 +837,7 @@ const OrderTrackingScreen = ({
             <Text
               style={[
                 styles.chefName,
-                {
-                  color: isDark
-                    ? COLORS.darkForeground
-                    : COLORS.foreground,
-                },
+                { color: theme.foreground },
               ]}
               numberOfLines={1}
             >
@@ -950,28 +845,15 @@ const OrderTrackingScreen = ({
             </Text>
           </View>
 
-          {/* Call button */}
-
           <TouchableOpacity
             activeOpacity={0.8}
             onPress={callChef}
           >
             <LinearGradient
-              colors={[
-                COLORS.orange,
-                COLORS.gold,
-              ]}
-              start={{
-                x: 0,
-                y: 0,
-              }}
-              end={{
-                x: 1,
-                y: 1,
-              }}
-              style={
-                styles.callButton
-              }
+              colors={[COLORS.orange, COLORS.gold]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.callButton}
             >
               <Ionicons
                 name="call"
@@ -982,240 +864,137 @@ const OrderTrackingScreen = ({
           </TouchableOpacity>
         </View>
 
-        {/* ==================================================
-            ORDER ITEMS
-        ================================================== */}
+        {/* ORDER ITEMS */}
 
         <View
           style={[
             styles.itemsCard,
             {
-              backgroundColor:
-                isDark
-                  ? COLORS.darkCard
-                  : COLORS.card,
-
-              borderColor:
-                isDark
-                  ? "rgba(255,193,7,0.12)"
-                  : "rgba(255,193,7,0.15)",
+              backgroundColor: theme.card,
+              borderColor: theme.cardBorder,
             },
           ]}
         >
-          {/* Title */}
-
           <Text
             style={[
               styles.itemsTitle,
-              {
-                color: isDark
-                  ? COLORS.darkForeground
-                  : COLORS.foreground,
-              },
+              { color: theme.foreground },
             ]}
           >
             Order Items
           </Text>
 
-          {/* Items */}
-
-          {items.length ===
-          0 ? (
-            <View
-              style={
-                styles.noItems
-              }
-            >
+          {items.length === 0 ? (
+            <View style={styles.noItems}>
               <Ionicons
                 name="fast-food-outline"
                 size={30}
-                color={
-                  COLORS.mutedForeground
-                }
+                color={theme.mutedForeground}
               />
 
               <Text
-                style={
-                  styles.noItemsText
-                }
+                style={[
+                  styles.noItemsText,
+                  { color: theme.mutedForeground },
+                ]}
               >
                 No items found
               </Text>
             </View>
           ) : (
-            items.map(
-              (
-                item,
-                index
-              ) => {
-                const image =
-                  getImageUrl(
-                    getItemImage(
-                      item
-                    )
-                  );
+            items.map((item, index) => {
+              const image = getImageUrl(getItemImage(item));
+              const quantity = getQuantity(item);
+              const price = getItemPrice(item);
+              const itemTotal = price * quantity;
 
-                const quantity =
-                  getQuantity(
-                    item
-                  );
-
-                const price =
-                  getItemPrice(
-                    item
-                  );
-
-                const itemTotal =
-                  price *
-                  quantity;
-
-                return (
-                  <View
-                    key={`${getItemName(
-                      item
-                    )}-${index}`}
-                    style={[
-                      styles.orderItem,
-                      index <
-                        items.length -
-                          1 &&
-                        styles.orderItemBorder,
-                    ]}
-                  >
-                    {/* Food image */}
-
-                    {image ? (
-                      <Image
-                        source={{
-                          uri: image,
-                        }}
-                        style={
-                          styles.foodImage
-                        }
-                        resizeMode="cover"
-                      />
-                    ) : (
-                      <View
-                        style={[
-                          styles.foodImage,
-                          styles.foodPlaceholder,
-                        ]}
-                      >
-                        <Ionicons
-                          name="fast-food-outline"
-                          size={
-                            22
-                          }
-                          color="#888888"
-                        />
-                      </View>
-                    )}
-
-                    {/* Food name */}
-
+              return (
+                <View
+                  key={`${getItemName(item)}-${index}`}
+                  style={[
+                    styles.orderItem,
+                    index < items.length - 1 && {
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderBottomColor: theme.border,
+                    },
+                  ]}
+                >
+                  {image ? (
+                    <Image
+                      source={{ uri: image }}
+                      style={styles.foodImage}
+                      resizeMode="cover"
+                    />
+                  ) : (
                     <View
-                      style={
-                        styles.foodDetails
-                      }
+                      style={[
+                        styles.foodImage,
+                        styles.foodPlaceholder,
+                      ]}
                     >
-                      <Text
-                        style={[
-                          styles.foodName,
-                          {
-                            color:
-                              isDark
-                                ? COLORS.darkForeground
-                                : COLORS.foreground,
-                          },
-                        ]}
-                        numberOfLines={
-                          2
-                        }
-                      >
-                        {getItemName(
-                          item
-                        )}
-                      </Text>
-
-                      <Text
-                        style={
-                          styles.quantityText
-                        }
-                      >
-                        x
-                        {quantity}
-                      </Text>
+                      <Ionicons
+                        name="fast-food-outline"
+                        size={22}
+                        color="#888888"
+                      />
                     </View>
+                  )}
 
-                    {/* Price */}
+                  <View style={styles.foodDetails}>
+                    <Text
+                      style={[
+                        styles.foodName,
+                        { color: theme.foreground },
+                      ]}
+                      numberOfLines={2}
+                    >
+                      {getItemName(item)}
+                    </Text>
 
                     <Text
-                      style={
-                        styles.itemPrice
-                      }
+                      style={[
+                        styles.quantityText,
+                        { color: theme.mutedForeground },
+                      ]}
                     >
-                      ₹
-                      {itemTotal.toFixed(
-                        2
-                      )}
+                      x{quantity}
                     </Text>
                   </View>
-                );
-              }
-            )
-          )}
 
-          {/* Divider */}
+                  <Text style={styles.itemPrice}>
+                    {currencySymbol}
+                    {itemTotal.toFixed(2)}
+                  </Text>
+                </View>
+              );
+            })
+          )}
 
           <View
             style={[
               styles.divider,
-              {
-                backgroundColor:
-                  isDark
-                    ? COLORS.darkBorder
-                    : COLORS.border,
-              },
+              { backgroundColor: theme.border },
             ]}
           />
 
-          {/* Total */}
-
-          <View
-            style={
-              styles.totalRow
-            }
-          >
+          <View style={styles.totalRow}>
             <Text
               style={[
                 styles.totalLabel,
-                {
-                  color: isDark
-                    ? COLORS.darkForeground
-                    : COLORS.foreground,
-                },
+                { color: theme.foreground },
               ]}
             >
               Total
             </Text>
 
-            <Text
-              style={
-                styles.totalAmount
-              }
-            >
-              ₹{getTotal()}
+            <Text style={styles.totalAmount}>
+              {currencySymbol}
+              {getTotal()}
             </Text>
           </View>
         </View>
 
-        {/* Bottom spacing */}
-
-        <View
-          style={{
-            height: 80,
-          }}
-        />
+        <View style={{ height: 80 }} />
       </ScrollView>
     </View>
   );
@@ -1230,418 +1009,281 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 
-  // ==========================================================
-  // HEADER
-  // ==========================================================
-
   header: {
     minHeight: 64,
-
     flexDirection: "row",
-
     alignItems: "center",
-
     paddingHorizontal: 16,
-
     borderBottomWidth: 1,
   },
 
   headerButton: {
     width: 42,
-
     height: 42,
-
     alignItems: "center",
-
     justifyContent: "center",
   },
 
   headerTitle: {
     flex: 1,
-
     textAlign: "center",
-
     fontSize: 19,
-
     fontWeight: "700",
-
     marginHorizontal: 5,
   },
 
-  // ==========================================================
-  // CONTENT
-  // ==========================================================
-
   content: {
     padding: 16,
-
     paddingBottom: 40,
   },
 
-  // ==========================================================
-  // STATUS CARD
-  // ==========================================================
-
   statusCard: {
     borderRadius: 20,
-
     padding: 20,
-
     alignItems: "center",
-
     shadowColor: COLORS.orange,
-
     shadowOffset: {
       width: 0,
       height: 6,
     },
-
     shadowOpacity: 0.35,
-
     shadowRadius: 16,
-
     elevation: 6,
   },
 
   statusEmoji: {
     fontSize: 48,
-
     marginBottom: 12,
   },
 
   statusTitle: {
     color: "#FFFFFF",
-
     fontSize: 22,
-
     fontWeight: "800",
-
     marginBottom: 4,
   },
 
   statusText: {
     color: "#FFFFFF",
-
     fontSize: 14,
-
     fontWeight: "600",
-
     textTransform: "capitalize",
-
     opacity: 0.95,
-
     marginBottom: 3,
   },
 
   estimatedText: {
     color: "rgba(255,255,255,0.9)",
-
     fontSize: 14,
-
     textAlign: "center",
   },
 
-  // ==========================================================
-  // PROGRESS
-  // ==========================================================
-
   progressCard: {
     marginTop: 20,
-
     padding: 20,
-
     borderRadius: 20,
-
     borderWidth: 1,
   },
 
   stepRow: {
     flexDirection: "row",
-
     minHeight: 72,
   },
 
   stepLeft: {
     width: 40,
-
     alignItems: "center",
   },
 
   stepCircle: {
     width: 40,
-
     height: 40,
-
     borderRadius: 20,
-
     overflow: "visible",
-
     alignItems: "center",
-
     justifyContent: "center",
   },
 
   completedCircle: {
     width: 40,
-
     height: 40,
-
     borderRadius: 20,
-
     alignItems: "center",
-
     justifyContent: "center",
   },
 
   activeStepShadow: {
     shadowColor: COLORS.orange,
-
     shadowOffset: {
       width: 0,
       height: 0,
     },
-
     shadowOpacity: 0.4,
-
     shadowRadius: 10,
-
     elevation: 5,
   },
 
   stepEmoji: {
     fontSize: 18,
-
     textAlign: "center",
   },
 
   connector: {
     width: 2,
-
     height: 32,
-
     marginTop: 0,
   },
 
   stepLabelContainer: {
     flex: 1,
-
     paddingTop: 8,
-
     paddingLeft: 16,
   },
 
   stepLabel: {
     fontSize: 14,
-
     lineHeight: 19,
   },
 
   currentText: {
     color: COLORS.orange,
-
     fontSize: 11,
-
     fontWeight: "500",
-
     marginTop: 3,
   },
 
-  // ==========================================================
-  // CHEF
-  // ==========================================================
-
   chefCard: {
     marginTop: 16,
-
     padding: 14,
-
     borderRadius: 16,
-
     borderWidth: 1,
-
     flexDirection: "row",
-
     alignItems: "center",
   },
 
   chefImage: {
     width: 52,
-
     height: 52,
-
     borderRadius: 26,
   },
 
   chefPlaceholder: {
     backgroundColor: "#E5E5E5",
-
     alignItems: "center",
-
     justifyContent: "center",
   },
 
   chefDetails: {
     flex: 1,
-
     marginLeft: 12,
-
     marginRight: 10,
   },
 
   chefSmallLabel: {
     fontSize: 11,
-
-    color: COLORS.mutedForeground,
-
     marginBottom: 3,
   },
 
   chefName: {
     fontSize: 15,
-
     fontWeight: "600",
   },
 
   callButton: {
     width: 42,
-
     height: 42,
-
     borderRadius: 12,
-
     alignItems: "center",
-
     justifyContent: "center",
   },
 
-  // ==========================================================
-  // ORDER ITEMS
-  // ==========================================================
-
   itemsCard: {
     marginTop: 16,
-
     padding: 16,
-
     borderRadius: 16,
-
     borderWidth: 1,
   },
 
   itemsTitle: {
     fontSize: 15,
-
     fontWeight: "700",
-
     marginBottom: 12,
   },
 
   orderItem: {
     minHeight: 60,
-
     flexDirection: "row",
-
     alignItems: "center",
-
     paddingVertical: 8,
-  },
-
-  orderItemBorder: {
-    borderBottomWidth: 0,
   },
 
   foodImage: {
     width: 44,
-
     height: 44,
-
     borderRadius: 10,
   },
 
   foodPlaceholder: {
     backgroundColor: "#E5E5E5",
-
     alignItems: "center",
-
     justifyContent: "center",
   },
 
   foodDetails: {
     flex: 1,
-
     marginLeft: 10,
-
     marginRight: 8,
   },
 
   foodName: {
     fontSize: 13,
-
     fontWeight: "500",
-
     lineHeight: 18,
   },
 
   quantityText: {
     fontSize: 12,
-
-    color: COLORS.mutedForeground,
-
     marginTop: 3,
   },
 
   itemPrice: {
     fontSize: 13,
-
     fontWeight: "600",
-
     color: COLORS.orange,
-
     minWidth: 65,
-
     textAlign: "right",
   },
 
   divider: {
     height: 1,
-
     marginVertical: 12,
   },
 
   totalRow: {
     flexDirection: "row",
-
     alignItems: "center",
-
     justifyContent: "space-between",
   },
 
   totalLabel: {
     fontSize: 15,
-
     fontWeight: "700",
   },
 
   totalAmount: {
     fontSize: 15,
-
     fontWeight: "700",
-
     color: COLORS.orange,
   },
 
   noItems: {
     alignItems: "center",
-
     paddingVertical: 20,
   },
 
   noItemsText: {
     marginTop: 8,
-
     fontSize: 13,
-
-    color: COLORS.mutedForeground,
   },
 });
 

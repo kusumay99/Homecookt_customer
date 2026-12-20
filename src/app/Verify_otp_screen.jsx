@@ -1,37 +1,59 @@
 import { useState } from "react";
 
 import {
-    ActivityIndicator,
-    Alert,
-    Keyboard,
-    KeyboardAvoidingView,
-    Platform,
-    SafeAreaView,
-    ScrollView,
-    StatusBar,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  SafeAreaView,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
 
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import Toast from "react-native-toast-message";
+
+import { useLocalSearchParams, useRouter } from "expo-router";
 
 const BASE_URL = "https://api.homecookt.com";
 
-const VerifyOtpScreen = ({
-  navigation,
-  route,
-}) => {
+// ============================================================
+// TOAST HELPER
+// ============================================================
+
+const showToast = (type, title, message) => {
+  Toast.show({
+    type,
+    text1: title,
+    text2: message,
+    position: "top",
+    visibilityTime: 3000,
+    autoHide: true,
+    topOffset: 55,
+  });
+};
+
+// ============================================================
+// MAIN SCREEN
+// ============================================================
+
+const VerifyOtpScreen = () => {
+  const router = useRouter();
+  const params = useLocalSearchParams();
+
   // ============================================================
   // GET EMAIL FROM PREVIOUS SCREEN
   // ============================================================
 
   const email =
-    route?.params?.email ||
-    route?.params?.value ||
+    params?.email ||
+    params?.value ||
     "";
 
   // ============================================================
@@ -40,44 +62,29 @@ const VerifyOtpScreen = ({
 
   const [otp, setOtp] = useState("");
 
-  const [isLoading, setIsLoading] =
-    useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
-  const [otpError, setOtpError] =
-    useState("");
+  const [otpError, setOtpError] = useState("");
 
   // ============================================================
   // VALIDATE OTP
   // ============================================================
 
   const validateOtp = () => {
-    const trimmedOtp =
-      otp.trim();
+    const trimmedOtp = otp.trim();
 
     if (!trimmedOtp) {
-      setOtpError(
-        "Enter OTP"
-      );
-
+      setOtpError("Enter OTP");
       return false;
     }
 
-    if (
-      trimmedOtp.length < 4
-    ) {
-      setOtpError(
-        "Invalid OTP"
-      );
-
+    if (trimmedOtp.length < 4) {
+      setOtpError("Invalid OTP");
       return false;
     }
 
-    // Make sure only numbers are entered
     if (!/^\d+$/.test(trimmedOtp)) {
-      setOtpError(
-        "OTP must contain only numbers"
-      );
-
+      setOtpError("OTP must contain only numbers");
       return false;
     }
 
@@ -91,12 +98,17 @@ const VerifyOtpScreen = ({
   // ============================================================
 
   const verifyOtp = async () => {
+    if (isLoading) {
+      return;
+    }
+
     Keyboard.dismiss();
 
-    if (!email) {
-      Alert.alert(
-        "Error",
-        "Email address is missing."
+    if (!email || !String(email).trim()) {
+      showToast(
+        "error",
+        "Email Missing",
+        "Email address is missing. Please go back and try again."
       );
 
       return;
@@ -106,94 +118,67 @@ const VerifyOtpScreen = ({
       return;
     }
 
+    let timeout;
+
     try {
       setIsLoading(true);
 
-      const url =
-        `${BASE_URL}/api/v1/users/verify-otp`;
+      const url = `${BASE_URL}/api/v1/users/verify-otp`;
 
-      console.log(
-        "VERIFY OTP URL =>",
-        url
-      );
-
-      console.log(
-        "VERIFY OTP EMAIL =>",
-        email
-      );
-
-      console.log(
-        "VERIFY OTP =>",
-        otp.trim()
-      );
+      console.log("VERIFY OTP URL =>", url);
+      console.log("VERIFY OTP EMAIL =>", email);
+      console.log("VERIFY OTP =>", otp.trim());
 
       // ========================================================
       // REQUEST
       // ========================================================
 
-      const controller =
-        new AbortController();
+      const controller = new AbortController();
 
-      const timeout =
-        setTimeout(() => {
-          controller.abort();
-        }, 15000);
+      timeout = setTimeout(() => {
+        controller.abort();
+      }, 15000);
 
-      const response =
-        await fetch(url, {
-          method: "POST",
+      const response = await fetch(url, {
+        method: "POST",
 
-          headers: {
-            "Content-Type":
-              "application/json",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
 
-            Accept:
-              "application/json",
-          },
+        body: JSON.stringify({
+          email: String(email).trim(),
+          otp: otp.trim(),
+        }),
 
-          body: JSON.stringify({
-            email:
-              email.trim(),
-
-            otp:
-              otp.trim(),
-          }),
-
-          signal:
-            controller.signal,
-        });
+        signal: controller.signal,
+      });
 
       clearTimeout(timeout);
+      timeout = null;
 
       // ========================================================
       // RESPONSE
       // ========================================================
 
-      const responseText =
-        await response.text();
+      const responseText = await response.text();
 
-      console.log(
-        "VERIFY OTP STATUS =>",
-        response.status
-      );
-
-      console.log(
-        "VERIFY OTP BODY =>",
-        responseText
-      );
+      console.log("VERIFY OTP STATUS =>", response.status);
+      console.log("VERIFY OTP BODY =>", responseText);
 
       let data = {};
 
       try {
-        data =
-          JSON.parse(
-            responseText
-          );
+        data = responseText
+          ? JSON.parse(responseText)
+          : {};
       } catch (error) {
+        console.log("VERIFY OTP JSON PARSE ERROR:", error);
+
         data = {
           message:
-            responseText ||
-            "Invalid response from server",
+            responseText || "Invalid response from server",
         };
       }
 
@@ -201,117 +186,79 @@ const VerifyOtpScreen = ({
       // SUCCESS
       // ========================================================
 
-      if (
-        response.status === 200
-      ) {
+      if (response.ok) {
         const message =
-          data?.message ||
-          "OTP Verified";
+          data?.message || "OTP verified successfully.";
 
-        Alert.alert(
-          "Success",
-          message,
-          [
-            {
-              text: "OK",
-              onPress: () => {
-                // Same as:
-                // Navigator.pushNamedAndRemoveUntil(
-                //   context,
-                //   "/login",
-                //   (route) => false,
-                // );
-
-                navigation.reset({
-                  index: 0,
-                  routes: [
-                    {
-                      name: "Login",
-                    },
-                  ],
-                });
-              },
-            },
-          ]
+        showToast(
+          "success",
+          "OTP Verified",
+          message
         );
+
+        // Navigate to Login after the Toast is displayed.
+        setTimeout(() => {
+          router.replace("/Login");
+        }, 1500);
 
         return;
       }
 
       // ========================================================
-      // ERROR
+      // ERROR MESSAGE
       // ========================================================
 
-      let errorMessage =
-        "Invalid OTP";
+      let errorMessage = "Invalid OTP";
 
-      if (
-        typeof data?.message ===
-        "string"
-      ) {
-        errorMessage =
-          data.message;
-      } else if (
-        typeof data?.detail ===
-        "string"
-      ) {
-        errorMessage =
-          data.detail;
-      } else if (
-        typeof data?.error ===
-        "string"
-      ) {
-        errorMessage =
-          data.error;
-      } else if (
-        Array.isArray(
-          data?.detail
-        )
-      ) {
-        errorMessage =
-          data.detail
-            .map((item) => {
-              if (
-                typeof item ===
-                "string"
-              ) {
-                return item;
-              }
+      if (typeof data?.message === "string") {
+        errorMessage = data.message;
+      } else if (typeof data?.detail === "string") {
+        errorMessage = data.detail;
+      } else if (typeof data?.error === "string") {
+        errorMessage = data.error;
+      } else if (Array.isArray(data?.detail)) {
+        errorMessage = data.detail
+          .map((item) => {
+            if (typeof item === "string") {
+              return item;
+            }
 
-              return (
-                item?.msg ||
-                "Invalid OTP"
-              );
-            })
-            .join("\n");
+            return (
+              item?.msg ||
+              item?.message ||
+              "Invalid OTP"
+            );
+          })
+          .join("\n");
       }
 
-      Alert.alert(
+      showToast(
+        "error",
         "Verification Failed",
-        errorMessage
+        String(errorMessage)
       );
     } catch (error) {
-      console.log(
-        "VERIFY OTP ERROR =>",
-        error
-      );
+      console.log("VERIFY OTP ERROR =>", error);
 
-      if (
-        error?.name ===
-        "AbortError"
-      ) {
-        Alert.alert(
-          "Timeout",
+      if (error?.name === "AbortError") {
+        showToast(
+          "error",
+          "Request Timeout",
           "The server took too long to respond. Please try again."
         );
       } else {
-        Alert.alert(
-          "Error",
+        showToast(
+          "error",
+          "Verification Failed",
           error?.message ||
             "Unable to verify OTP. Please try again."
         );
       }
     } finally {
+      if (timeout) {
+        clearTimeout(timeout);
+      }
+
       setIsLoading(false);
     }
   };
@@ -320,24 +267,11 @@ const VerifyOtpScreen = ({
   // OTP CHANGE
   // ============================================================
 
-  const handleOtpChange = (
-    value
-  ) => {
-    // Allow only numbers
-    const numericValue =
-      value.replace(
-        /[^0-9]/g,
-        ""
-      );
+  const handleOtpChange = (value) => {
+    const numericValue = value.replace(/[^0-9]/g, "");
 
-    // Limit OTP length to 6 digits.
-    // If your backend uses 4 digits, this still works.
-    if (
-      numericValue.length <= 6
-    ) {
-      setOtp(
-        numericValue
-      );
+    if (numericValue.length <= 6) {
+      setOtp(numericValue);
     }
 
     if (otpError) {
@@ -350,9 +284,7 @@ const VerifyOtpScreen = ({
   // ============================================================
 
   return (
-    <SafeAreaView
-      style={styles.safeArea}
-    >
+    <SafeAreaView style={styles.safeArea}>
       <StatusBar
         barStyle="dark-content"
         backgroundColor="#FEF0E6"
@@ -374,17 +306,11 @@ const VerifyOtpScreen = ({
         }}
         style={styles.background}
       >
-        {/* ==================================================
-            BACK BUTTON
-        ================================================== */}
+        {/* BACK BUTTON */}
 
         <TouchableOpacity
-          style={
-            styles.backButton
-          }
-          onPress={() =>
-            navigation.goBack()
-          }
+          style={styles.backButton}
+          onPress={() => router.back()}
           disabled={isLoading}
         >
           <Ionicons
@@ -394,14 +320,10 @@ const VerifyOtpScreen = ({
           />
         </TouchableOpacity>
 
-        {/* ==================================================
-            CONTENT
-        ================================================== */}
+        {/* CONTENT */}
 
         <KeyboardAvoidingView
-          style={
-            styles.keyboardView
-          }
+          style={styles.keyboardView}
           behavior={
             Platform.OS === "ios"
               ? "padding"
@@ -409,17 +331,11 @@ const VerifyOtpScreen = ({
           }
         >
           <ScrollView
-            contentContainerStyle={
-              styles.scrollContent
-            }
+            contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={
-              false
-            }
+            showsVerticalScrollIndicator={false}
           >
-            {/* ==================================================
-                ICON
-            ================================================== */}
+            {/* ICON */}
 
             <LinearGradient
               colors={[
@@ -434,9 +350,7 @@ const VerifyOtpScreen = ({
                 x: 1,
                 y: 1,
               }}
-              style={
-                styles.iconContainer
-              }
+              style={styles.iconContainer}
             >
               <Ionicons
                 name="checkmark-done"
@@ -445,75 +359,40 @@ const VerifyOtpScreen = ({
               />
             </LinearGradient>
 
-            {/* ==================================================
-                TITLE
-            ================================================== */}
+            {/* TITLE */}
 
-            <Text
-              style={
-                styles.title
-              }
-            >
+            <Text style={styles.title}>
               Verify OTP
             </Text>
 
-            {/* ==================================================
-                SUBTITLE
-            ================================================== */}
+            {/* SUBTITLE */}
 
-            <Text
-              style={
-                styles.subtitle
-              }
-            >
+            <Text style={styles.subtitle}>
               Enter the OTP sent to
             </Text>
 
-            <Text
-              style={
-                styles.emailText
-              }
-            >
+            <Text style={styles.emailText}>
               {email}
             </Text>
 
-            {/* ==================================================
-                CARD
-            ================================================== */}
+            {/* CARD */}
 
-            <View
-              style={
-                styles.card
-              }
-            >
-              {/* ==================================================
-                  OTP LABEL
-              ================================================== */}
+            <View style={styles.card}>
+              {/* OTP LABEL */}
 
-              <Text
-                style={
-                  styles.inputLabel
-                }
-              >
+              <Text style={styles.inputLabel}>
                 Verification Code
               </Text>
 
-              {/* ==================================================
-                  OTP INPUT
-              ================================================== */}
+              {/* OTP INPUT */}
 
               <View
                 style={[
                   styles.inputContainer,
-                  otpError &&
-                    styles.inputError,
+                  otpError && styles.inputError,
                 ]}
               >
-                <View
-                  style={
-                    styles.inputIconContainer
-                  }
-                >
+                <View style={styles.inputIconContainer}>
                   <Ionicons
                     name="lock-closed-outline"
                     size={21}
@@ -523,79 +402,52 @@ const VerifyOtpScreen = ({
 
                 <TextInput
                   value={otp}
-                  onChangeText={
-                    handleOtpChange
-                  }
+                  onChangeText={handleOtpChange}
                   placeholder="Enter OTP"
                   placeholderTextColor="#9CA3AF"
                   keyboardType="number-pad"
                   maxLength={6}
                   editable={!isLoading}
-                  autoFocus={true}
-                  style={
-                    styles.otpInput
-                  }
+                  autoFocus
+                  style={styles.otpInput}
                   returnKeyType="done"
-                  onSubmitEditing={
-                    verifyOtp
-                  }
+                  onSubmitEditing={verifyOtp}
                 />
               </View>
 
-              {/* ==================================================
-                  ERROR
-              ================================================== */}
+              {/* VALIDATION ERROR */}
 
               {otpError ? (
-                <View
-                  style={
-                    styles.errorContainer
-                  }
-                >
+                <View style={styles.errorContainer}>
                   <Ionicons
                     name="alert-circle-outline"
                     size={16}
                     color="#DC2626"
                   />
 
-                  <Text
-                    style={
-                      styles.errorText
-                    }
-                  >
+                  <Text style={styles.errorText}>
                     {otpError}
                   </Text>
                 </View>
               ) : null}
 
-              {/* ==================================================
-                  OTP INFO
-              ================================================== */}
+              {/* OTP INFO */}
 
-              <Text
-                style={
-                  styles.infoText
-                }
-              >
+              <Text style={styles.infoText}>
                 Please enter the verification
                 code sent to your email.
               </Text>
 
-              {/* ==================================================
-                  VERIFY BUTTON
-              ================================================== */}
+              {/* VERIFY BUTTON */}
 
               <TouchableOpacity
                 activeOpacity={0.85}
-                onPress={
-                  verifyOtp
-                }
-                disabled={
-                  isLoading
-                }
-                style={
-                  styles.verifyButton
-                }
+                onPress={verifyOtp}
+                disabled={isLoading}
+                style={[
+                  styles.verifyButton,
+                  isLoading && styles.disabledButton,
+                ]}
               >
                 <LinearGradient
                   colors={[
@@ -610,9 +462,7 @@ const VerifyOtpScreen = ({
                     x: 1,
                     y: 0,
                   }}
-                  style={
-                    styles.verifyGradient
-                  }
+                  style={styles.verifyGradient}
                 >
                   {isLoading ? (
                     <>
@@ -621,11 +471,7 @@ const VerifyOtpScreen = ({
                         color="#FFFFFF"
                       />
 
-                      <Text
-                        style={
-                          styles.buttonText
-                        }
-                      >
+                      <Text style={styles.buttonText}>
                         Verifying...
                       </Text>
                     </>
@@ -637,11 +483,7 @@ const VerifyOtpScreen = ({
                         color="#FFFFFF"
                       />
 
-                      <Text
-                        style={
-                          styles.buttonText
-                        }
-                      >
+                      <Text style={styles.buttonText}>
                         Verify OTP
                       </Text>
                     </>
@@ -650,26 +492,16 @@ const VerifyOtpScreen = ({
               </TouchableOpacity>
             </View>
 
-            {/* ==================================================
-                SECURITY MESSAGE
-            ================================================== */}
+            {/* SECURITY MESSAGE */}
 
-            <View
-              style={
-                styles.securityContainer
-              }
-            >
+            <View style={styles.securityContainer}>
               <Ionicons
                 name="shield-checkmark-outline"
                 size={18}
                 color="#F59E0B"
               />
 
-              <Text
-                style={
-                  styles.securityText
-                }
-              >
+              <Text style={styles.securityText}>
                 Your verification code is
                 secure and private.
               </Text>
@@ -699,9 +531,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 
-  // ==========================================================
   // BACK BUTTON
-  // ==========================================================
 
   backButton: {
     position: "absolute",
@@ -711,11 +541,9 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor:
-      "rgba(255,255,255,0.75)",
+    backgroundColor: "rgba(255,255,255,0.75)",
     alignItems: "center",
-    justifyContent:
-      "center",
+    justifyContent: "center",
     elevation: 3,
     shadowColor: "#000",
     shadowOffset: {
@@ -726,34 +554,26 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
   },
 
-  // ==========================================================
   // SCROLL
-  // ==========================================================
 
   scrollContent: {
     flexGrow: 1,
-    justifyContent:
-      "center",
+    justifyContent: "center",
     alignItems: "center",
     paddingHorizontal: 24,
     paddingTop: 75,
     paddingBottom: 40,
   },
 
-  // ==========================================================
   // ICON
-  // ==========================================================
 
   iconContainer: {
     width: 90,
     height: 90,
     borderRadius: 28,
     alignItems: "center",
-    justifyContent:
-      "center",
-
+    justifyContent: "center",
     elevation: 6,
-
     shadowColor: "#F59E0B",
     shadowOffset: {
       width: 0,
@@ -763,9 +583,7 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
   },
 
-  // ==========================================================
   // TITLE
-  // ==========================================================
 
   title: {
     marginTop: 24,
@@ -790,9 +608,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
 
-  // ==========================================================
   // CARD
-  // ==========================================================
 
   card: {
     width: "100%",
@@ -800,16 +616,10 @@ const styles = StyleSheet.create({
     marginTop: 30,
     padding: 24,
     borderRadius: 24,
-
-    backgroundColor:
-      "rgba(255,255,255,0.86)",
-
+    backgroundColor: "rgba(255,255,255,0.86)",
     borderWidth: 1,
-    borderColor:
-      "rgba(245,158,11,0.12)",
-
+    borderColor: "rgba(245,158,11,0.12)",
     elevation: 5,
-
     shadowColor: "#000",
     shadowOffset: {
       width: 0,
@@ -819,9 +629,7 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
   },
 
-  // ==========================================================
   // INPUT
-  // ==========================================================
 
   inputLabel: {
     fontSize: 14,
@@ -834,29 +642,24 @@ const styles = StyleSheet.create({
     minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor:
-      "#FFFFFF",
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor:
-      "#E5E7EB",
+    borderColor: "#E5E7EB",
     borderRadius: 15,
     paddingHorizontal: 13,
   },
 
   inputError: {
-    borderColor:
-      "#DC2626",
+    borderColor: "#DC2626",
   },
 
   inputIconContainer: {
     width: 38,
     height: 38,
     borderRadius: 11,
-    backgroundColor:
-      "#FFF7ED",
+    backgroundColor: "#FFF7ED",
     alignItems: "center",
-    justifyContent:
-      "center",
+    justifyContent: "center",
     marginRight: 9,
   },
 
@@ -869,9 +672,7 @@ const styles = StyleSheet.create({
     letterSpacing: 2,
   },
 
-  // ==========================================================
   // ERROR
-  // ==========================================================
 
   errorContainer: {
     flexDirection: "row",
@@ -886,9 +687,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 
-  // ==========================================================
   // INFO
-  // ==========================================================
 
   infoText: {
     marginTop: 16,
@@ -898,9 +697,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
 
-  // ==========================================================
   // VERIFY BUTTON
-  // ==========================================================
 
   verifyButton: {
     marginTop: 23,
@@ -908,12 +705,15 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
 
+  disabledButton: {
+    opacity: 0.65,
+  },
+
   verifyGradient: {
     height: 55,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent:
-      "center",
+    justifyContent: "center",
     gap: 9,
   },
 
@@ -923,15 +723,12 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
 
-  // ==========================================================
   // SECURITY
-  // ==========================================================
 
   securityContainer: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent:
-      "center",
+    justifyContent: "center",
     marginTop: 22,
     gap: 7,
   },
